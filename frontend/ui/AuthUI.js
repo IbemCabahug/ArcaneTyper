@@ -47,14 +47,13 @@ export class AuthUI {
         this.lockoutUntil = parseInt(sessionStorage.getItem('at_auth_lockout_until') || '0', 10);
         this.lockoutTimer = null;
 
-        // Turnstile (Cloudflare) via Supabase-native CAPTCHA. OPT-IN: only active
-        // when VITE_TURNSTILE_SITE_KEY is set at build time AND Supabase's "Enable
-        // CAPTCHA protection" toggle is on. When the key is absent every helper
-        // below is a no-op and auth behaves exactly as before (safe to merge
-        // before Cloudflare/Supabase are configured).
+        // Supabase must enforce CAPTCHA server-side; this UI guard only prevents
+        // accidental tokenless requests. Configured cloud auth fails closed if
+        // the widget/key is unavailable. No-backend offline guest play is unchanged.
         this.turnstileSiteKey = import.meta.env?.VITE_TURNSTILE_SITE_KEY || '';
         this.turnstileWidgetId = null;
         this.turnstileToken = '';
+        this.authSubmitting = false;
     }
 
     init(updateProgressionUIParams) {
@@ -214,6 +213,20 @@ export class AuthUI {
     }
 
     async handleAuthSubmit() {
+        if (this.authSubmitting) return;
+        this.authSubmitting = true;
+        try {
+            await this._handleAuthSubmit();
+        } catch (_) {
+            if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Unable to sign in right now. Please check your connection and try again.';
+        } finally {
+            this.authSubmitting = false;
+            // Keep an existing lockout intact, including when an SDK call throws.
+            this.ccCreateBtn.disabled = Boolean(this.lockoutUntil && Date.now() < this.lockoutUntil);
+        }
+    }
+
+    async _handleAuthSubmit() {
         if (!this.isGuestMode && this.lockoutUntil && Date.now() < this.lockoutUntil) {
             this.startLockoutCountdown();
             return;
@@ -284,17 +297,21 @@ export class AuthUI {
                     return;
                 }
 
-                const captchaToken = await this._getTurnstileToken();
-                const { data, error } = await supabase.auth.signInWithPassword({
+                const captchaToken = await this._requireTurnstileToken();
+                if (!captchaToken) return;
+                const { data, error } = await this._submitVerifiedAuth(() => supabase.auth.signInWithPassword({
                     email: loginEmail,
                     password: password,
-                    options: captchaToken ? { captchaToken } : undefined,
-                });
+                    options: { captchaToken },
+                }));
 
                 this.ccCreateBtn.disabled = false;
 
                 if (error) {
-                    this._resetTurnstile(); // token is single-use; force a fresh one next attempt
+                    if (error.code === 'captcha_failed') {
+                        if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Verification failed. Please complete the security check again.';
+                        return;
+                    }
                     this.failedAttempts++;
                     sessionStorage.setItem('at_auth_failed_attempts', this.failedAttempts.toString());
 
@@ -348,8 +365,9 @@ export class AuthUI {
                 await this.game.stats.saveProgression();
 
             } else {
-                const captchaToken = await this._getTurnstileToken();
-                const { data, error } = await supabase.auth.signUp({
+                const captchaToken = await this._requireTurnstileToken();
+                if (!captchaToken) return;
+                const { data, error } = await this._submitVerifiedAuth(() => supabase.auth.signUp({
                     email: emailToUse,
                     password: password,
                     options: {
@@ -358,14 +376,17 @@ export class AuthUI {
                             discipline: discipline,
                             true_name: username
                         },
-                        ...(captchaToken ? { captchaToken } : {}),
+                        captchaToken,
                     }
-                });
+                }));
 
                 this.ccCreateBtn.disabled = false;
 
                 if (error) {
-                    this._resetTurnstile(); // token is single-use; force a fresh one next attempt
+                    if (error.code === 'captcha_failed') {
+                        if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Verification failed. Please complete the security check again.';
+                        return;
+                    }
                     if (error.message.toLowerCase().includes('rate limit')) {
                         console.warn("Supabase rate limit exceeded. Engaging temporal stasis.");
                         this.lockoutUntil = Date.now() + 60000;
@@ -377,6 +398,12 @@ export class AuthUI {
                         return;
                     }
                 } else {
+                    // With email confirmation enabled, signup returns a user but
+                    // no session. A user object alone is not authenticated access.
+                    if (!data.session) {
+                        if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Check your email to confirm your Mage Card, then log in.';
+                        return;
+                    }
                     // Real account created - authenticated, non-guest.
                     this.resetRateLimitState();
                     this.game.stats.isAuthenticated = true;
@@ -527,12 +554,35 @@ export class AuthUI {
 
     // ---------------------------------------------------------------------
     // Turnstile (Cloudflare) via Supabase-native CAPTCHA.
-    // OPT-IN via VITE_TURNSTILE_SITE_KEY. Enforcement is server-side (Supabase
-    // GoTrue validates the token with Cloudflare Siteverify); the client only
-    // supplies it. No key => all methods below are no-ops => auth unchanged.
+    // Enforcement is server-side (Supabase validates with Cloudflare Siteverify).
+    // A frontend check is UX defense, never proof that a caller is human.
     // ---------------------------------------------------------------------
     _turnstileEnabled() {
         return Boolean(this.turnstileSiteKey);
+    }
+
+    /** Never send cloud credentials when verification is missing or unavailable. */
+    async _requireTurnstileToken() {
+        if (!this._turnstileEnabled()) {
+            if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Account verification is not configured. Please try again later or play as a guest.';
+            return '';
+        }
+        try {
+            const token = await this._getTurnstileToken();
+            if (token) return token;
+        } catch (_) { /* Script/API failures follow the same retry path. */ }
+        this._resetTurnstile();
+        if (this.ccErrorMsg) this.ccErrorMsg.innerText = 'Please complete the security check and try again. If it does not load, check your connection or content blocker.';
+        return '';
+    }
+
+    /** A token may be consumed even when auth fails or the response is lost. */
+    async _submitVerifiedAuth(submit) {
+        try {
+            return await submit();
+        } finally {
+            this._resetTurnstile();
+        }
     }
 
     /** Lazily load the Cloudflare script and mount the widget in #cc-turnstile. */
@@ -571,8 +621,8 @@ export class AuthUI {
     }
 
     /**
-     * Return a Turnstile token for the pending auth call, or '' when CAPTCHA is
-     * off/unavailable. The Cloudflare script loads asynchronously, so we wait
+     * Return a token, or '' on timeout (the caller must block submission).
+     * The Cloudflare script loads asynchronously, so we wait
      * (bounded) for the script + widget before looking for a response; if the
      * widget hasn't solved yet we trigger execute() and wait for the callback.
      * A single shared deadline keeps the submit button from stalling too long.
@@ -614,8 +664,8 @@ export class AuthUI {
 
     /** Tokens are single-use; reset the widget after each attempt. */
     _resetTurnstile() {
-        if (!this.turnstileSiteKey || !window.turnstile || this.turnstileWidgetId === null) return;
         this.turnstileToken = '';
+        if (!this.turnstileSiteKey || !window.turnstile || this.turnstileWidgetId === null) return;
         try { window.turnstile.reset(this.turnstileWidgetId); } catch (_) { /* ignore */ }
     }
 
