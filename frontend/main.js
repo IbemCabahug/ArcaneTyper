@@ -2,6 +2,8 @@ import './style.css';
 import './critical.css';
 import { Game } from './Game.js';
 import { Scribe } from './Scribe.js';
+import { WordDictionary } from './WordDictionary.js';
+import { recordPersonalBest } from './PersonalBests.js';
 import { MagicalToast } from './ui/MagicalToast.js';
 import { ProfileUI } from './ui/ProfileUI.js';
 import { AuthUI } from './ui/AuthUI.js';
@@ -12,6 +14,7 @@ import { supabase } from '../backend/supabaseClient.js';
 import { dbHealth } from '../backend/dbHealth.js';
 import { syncQueue } from '../backend/syncQueue.js';
 import { DuelRace } from './game/DuelRace.js';
+import { isGameplayControl } from './game/InputHandler.js';
 import { mageClassInfo, classesForCharacter, DISCIPLINE_SWITCH_COST, scrollCostFor, activeForClass } from '../backend/MageClasses.js';
 import { characterInfo } from '../backend/Characters.js';
 import { CharacterRenderer } from './game/CharacterRenderer.js';
@@ -49,7 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const game = new Game('game-canvas');
   window.game = game; // global error router + Stats.js combo-sound hook rely on this
   const leaderboard = new Leaderboard();
-  const scribe = new Scribe(game.dictionary, game.stats);
+  const scribe = new Scribe(new WordDictionary(), game.stats);
 
   MagicalToast.init();
   const profileUI = new ProfileUI(game);
@@ -163,6 +166,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const practiceBtn = document.getElementById('practice-btn');
   const practiceReturnBtn = document.getElementById('practice-return-btn');
   const practiceRetryBtn = document.getElementById('practice-retry-btn');
+  const scribeDrillBtn = document.getElementById('scribe-drill-btn');
+  const scribeGuide = document.getElementById('scribe-guide');
+  const scribeBest = document.getElementById('scribe-best');
+  const survivalBest = document.getElementById('survival-best');
   const restartBtn = document.getElementById('restart-btn');
   const returnDashboardBtn = document.getElementById('return-dashboard-btn');
   const forfeitBtn = document.getElementById('forfeit-btn');
@@ -187,6 +194,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const difficultySelect = document.getElementById('difficulty-select');
   const modeSelect = document.getElementById('mode-select');
   const dictionarySelect = document.getElementById('dictionary-select');
+  let survivalRun = null;
+  let scribeRun = null;
+  const firstSpell = ['spark', 'rune', 'mage', 'light', 'spell'];
   const leaderboardDifficultyFilter = document.getElementById('leaderboard-difficulty-filter');
 
   // WPM Graph
@@ -195,6 +205,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Mobile Support
   const mobileInput = document.getElementById('mobile-input');
   const mobileNovaBtn = document.getElementById('mobile-nova-btn');
+  const gameplayActions = document.getElementById('gameplay-actions');
+  const gameplayPauseBtn = document.getElementById('gameplay-pause-btn');
+  const practiceActions = document.getElementById('practice-actions');
+  const practiceText = document.getElementById('practice-text-container');
+  const touchPointer = window.matchMedia('(any-pointer: coarse)');
 
   // AT-M9: two `pendingStats` / `pendingScribeStats` locals used to sit here,
   // declared and never read once. They are gone along with the dead `isGuest`
@@ -529,7 +544,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Game Flow ─────────────────────────────────────────────────────────────
 
-  function startGame() {
+  function startGame(retry = false) {
     // AT-F20: refuse while an Arena room is live. Without this the survival loop
     // and the duel loop both run, and the match that eventually starts inherits
     // this run's words and score.
@@ -548,20 +563,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     hud.classList.remove('hidden');
 
-    const modeSelectElement = document.getElementById('mode-select');
-    const selectedMode = modeSelectElement ? modeSelectElement.value : 'classic';
+    if (retry !== true || !survivalRun) {
+      survivalRun = { difficulty: difficultySelect.value, mode: modeSelect.value, dictionary: dictionarySelect.value };
+    }
+    game.start(survivalRun.difficulty, survivalRun.mode, survivalRun.dictionary);
 
-    const dictionarySelectElement = document.getElementById('dictionary-select');
-    const selectedDictionary = dictionarySelectElement ? dictionarySelectElement.value : 'classic';
-
-    game.start(difficultySelect.value, selectedMode, selectedDictionary);
-
-    // Show Mobile Nova Button
-    if (mobileNovaBtn) mobileNovaBtn.classList.remove('mobile-hidden');
-
-    // Focus invisible input to trigger mobile keyboard
-    mobileInput.value = ' '; // Space for backspace catching
-    mobileInput.focus();
+    syncPlayActions();
+    focusTyping();
   }
 
   function updateAudioUI() {
@@ -596,6 +604,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         pauseMenu.classList.remove('active');
         pauseMenu.classList.add('hidden');
       }
+      syncPlayActions();
+      focusTyping();
     } else {
       if (duelActive) {
         MagicalToast.show("Temporal magic is distorted in the Arena! You cannot freeze time in multiplayer.");
@@ -606,15 +616,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
       game.pause();
+      syncPlayActions();
       updateAudioUI();
       if (pauseMenu) {
         pauseMenu.classList.remove('hidden');
         pauseMenu.classList.add('active');
       }
+      resumeBtn?.focus({ preventScroll: true });
     }
   }
 
-  function startPractice(skipFocus = false) {
+  function startPractice(skipFocus = false, format = null) {
     // AT-F20: Practice drives its own loop but shares `game`'s canvas and stats,
     // so an open Arena room blocks it for the same reason it blocks Survival.
     if (blockedByLiveDuelRoom()) return;
@@ -631,27 +643,54 @@ document.addEventListener('DOMContentLoaded', async () => {
     practiceBtn.blur();
     practiceRetryBtn.blur();
 
-    const mode = scribeModeSelect.value;
-    const duration = parseInt(scribeDurationSelect.value, 10);
+    scribeRun = format || {
+      kind: 'regular', mode: scribeModeSelect.value,
+      duration: Number(scribeDurationSelect.value), dictionary: dictionarySelect.value
+    };
+    const { kind, mode, duration, dictionary, words } = scribeRun;
 
     // Show/hide timer element and the associated duration dropdown
     const isTimed = mode === 'timed';
     scribeTimerContainer.classList.toggle('hidden', !isTimed);
-    scribeDurationSelect.classList.toggle('hidden', !isTimed);
+    scribeModeSelect.hidden = kind !== 'regular';
+    scribeDurationSelect.classList.toggle('hidden', !isTimed || kind !== 'regular');
+    scribeGuide.textContent = {
+      quick: 'Quick Play · 30 seconds · local practice. The timer starts when you type.',
+      lesson: 'First Spell · Type the highlighted word, then press Space. Use Backspace to correct before moving on.',
+      drill: 'Missed-word drill · Type each prompt word, then press Space. No XP or public score.'
+    }[kind] || '';
+    scribeGuide.hidden = !scribeGuide.textContent;
+    scribeDrillBtn.hidden = true;
+    scribeBest.hidden = true;
 
-    scribe.start(mode, duration);
+    scribe.dictionary.setDictionary(dictionary);
+    scribe.start(mode, duration, words, kind !== 'regular');
 
-    // Focus invisible input to trigger mobile keyboard, 
+    syncPlayActions();
+    // Focus the native input to trigger the software keyboard,
     // but skip it if we're just refreshing settings via dropdown
     if (!skipFocus && typeof skipFocus !== 'object') {
-      mobileInput.value = ' '; // Space for backspace catching
-      mobileInput.focus();
+      focusTyping();
     }
+  }
+
+  function startQuickPlay() {
+    startPractice(false, { kind: 'quick', mode: 'timed', duration: 30, dictionary: 'classic' });
+  }
+
+  function showPersonalBest(element, format, value, unit) {
+    element.textContent = '';
+    try {
+      const owner = game.stats.isAuthenticated ? game.stats.authUserId : 'guest';
+      if (owner) element.textContent = recordPersonalBest(window.localStorage, owner, format, value, unit);
+    } catch { /* Storage may be blocked by the browser. */ }
+    element.hidden = !element.textContent;
   }
 
   function quitPractice() {
     scribe.stop();
     game.stop();
+    syncPlayActions();
     game.reset(); // Clear underlying canvas elements
 
     // Clear the physical canvas frame to remove static drawings
@@ -663,52 +702,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('practice-results').classList.add('hidden');
     startMenu.classList.remove('hidden');
     startMenu.classList.add('active');
+    practiceBtn.focus({ preventScroll: true });
   }
 
   // ── Game Over ─────────────────────────────────────────────────────────────
 
   game.onGameOver = async (finalStats) => {
+    const { score, wordsTyped, maxCombo = 0, mageName, authUserId } = finalStats;
+    const wpm = finalStats.getSessionWPM();
+    const accuracy = finalStats.getAccuracy();
+    const { difficulty, gameMode } = game;
     hud.classList.add('hidden');
-    // Hide Mobile Nova Button when game ends
-    if (mobileNovaBtn) mobileNovaBtn.classList.add('mobile-hidden');
+    syncPlayActions();
 
-    goScore.innerText = finalStats.score;
-    goWords.innerText = finalStats.wordsTyped;
-    goWpm.innerText = finalStats.getSessionWPM();
-    goAcc.innerText = finalStats.getAccuracy() + '%';
-    if (goStreak) goStreak.innerText = finalStats.maxCombo || 0;
+    goScore.innerText = score;
+    goWords.innerText = wordsTyped;
+    goWpm.innerText = wpm;
+    goAcc.innerText = accuracy + '%';
+    if (goStreak) goStreak.innerText = maxCombo;
+    showPersonalBest(survivalBest, ['survival', gameMode, difficulty, game.dictionary.activeDictionary], score);
 
     gameOverMenu.classList.remove('hidden');
     gameOverMenu.classList.add('active');
+    restartBtn.classList.remove('hidden');
+    restartBtn.focus({ preventScroll: true });
     profileUI.updateMenuStats();
 
-    const qualifies = await leaderboard.isTop10(
-      game.difficulty,
-      finalStats.score,
-      finalStats.getSessionWPM(),
-      finalStats.getAccuracy(),
-      finalStats.maxCombo || 0
-    );
-
-    // Auto submit if they have a profile. AT-F4: a guest is excluded — the cloud
-    // leaderboard INSERT policy is `TO authenticated`, so the attempt would be
-    // refused. The run itself and the local score board are unaffected.
-    if (qualifies && game.stats.mageName) {
-      if (isGuest()) {
-        noteGuestScoreNotShared();
-      } else {
-        await leaderboard.addScore(
-          game.difficulty, // Daily uses 'normal' effectively
-          game.stats.mageName,
-          finalStats.score,
-          finalStats.getSessionWPM(),
-          finalStats.getAccuracy(),
-          finalStats.maxCombo || 0
-        );
-      }
-    }
-
-    if (game.gameMode === 'daily') {
+    if (gameMode === 'daily') {
       const todayStr = new Date().toISOString().split('T')[0];
       const lastCompleted = localStorage.getItem('typerMaster_dailyCompleted');
       if (lastCompleted !== todayStr) {
@@ -720,7 +740,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    restartBtn.classList.remove('hidden');
+    // The result and retry are ready before the optional network lookup. Guests
+    // do not need a public qualification query for a run they cannot publish.
+    if (isGuest()) {
+      if (score > 0) noteGuestScoreNotShared();
+    } else if (mageName && await leaderboard.isTop10(difficulty, score, wpm, accuracy, maxCombo)) {
+      if (!isGuest() && game.stats.authUserId === authUserId) {
+        await leaderboard.addScore(difficulty, mageName, score, wpm, accuracy, maxCombo);
+      }
+    }
   };
 
   // ── Unload banking (AT-M8) ───────────────────────────────────────────────
@@ -819,7 +847,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   // that would disagree with `run_history` all over again. The result screen
   // still updates either way, so a player is never stranded on a blank panel.
   scribe.onTrialComplete = async (wpm, rawWpm, accuracy, consistency, wpmSamples, maxStreak = 0, scribeScore) => {
-    game.stats.recordWpm(wpm);
+    syncPlayActions();
+    practiceRetryBtn.focus({ preventScroll: true });
+    const { kind, mode, duration, dictionary } = scribeRun;
+    const { authUserId, mageName } = game.stats;
+    scribeGuide.hidden = true;
+    scribeDrillBtn.hidden = kind === 'lesson' || kind === 'drill' || scribe.missedWords.size === 0;
+    if (kind === 'regular' || kind === 'quick') {
+      showPersonalBest(scribeBest, ['scribe', mode, mode === 'timed' ? duration : 0, dictionary], wpm, ' WPM');
+    }
 
     // Update accuracy display (already has % in the span)
     const resAcc = document.getElementById('practice-res-acc');
@@ -830,26 +866,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Draw WPM graph
     drawWpmGraph(wpmSamples);
 
+    if (scribe.localOnly) return;
+    game.stats.recordWpm(wpm);
     if (Number.isFinite(scribeScore)) {
+      if (isGuest()) {
+        if (scribeScore > 0) noteGuestScoreNotShared();
+        return;
+      }
       const qualifies = await leaderboard.isTop10('scribe', scribeScore, wpm, accuracy, maxStreak);
 
       // Auto submit to leaderboard since we have a mage name. AT-F4: guests are
       // excluded for the same reason as the Arena path above.
-      if (qualifies && game.stats.mageName) {
-        if (isGuest()) {
-          noteGuestScoreNotShared();
-        } else {
-          await leaderboard.addScore('scribe', game.stats.mageName, scribeScore, wpm, accuracy, maxStreak);
-        }
+      if (qualifies && mageName && !isGuest() && game.stats.authUserId === authUserId) {
+        await leaderboard.addScore('scribe', mageName, scribeScore, wpm, accuracy, maxStreak);
       }
     } else {
       console.error('[scribe] onTrialComplete received no score; skipping Hall of Fame submission. ' +
         'The Scribe score is computed once in Scribe.finishTrial and passed in — do not re-derive it here.');
     }
 
-    scribeHighscoreForm.classList.add('hidden');
-    practiceRetryBtn.classList.remove('hidden');
-    practiceReturnBtn.classList.remove('hidden');
   };
 
   // ── WPM Graph ─────────────────────────────────────────────────────────────
@@ -1024,11 +1059,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Event Listeners ───────────────────────────────────────────────────────
 
-  startBtn.addEventListener('click', startGame);
-  restartBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => startGame());
+  restartBtn.addEventListener('click', () => startGame(true));
   if (resumeBtn) {
     resumeBtn.addEventListener('click', togglePause);
   }
+  gameplayPauseBtn.addEventListener('click', togglePause);
   if (pauseReturnBtn) {
     pauseReturnBtn.addEventListener('click', () => {
       togglePause();
@@ -1072,7 +1108,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   practiceBtn.addEventListener('click', () => startPractice());
   practiceReturnBtn.addEventListener('click', quitPractice);
-  practiceRetryBtn.addEventListener('click', () => startPractice());
+  document.getElementById('scribe-exit-btn').addEventListener('click', quitPractice);
+  practiceRetryBtn.addEventListener('click', () => startPractice(false, scribeRun));
+  document.getElementById('quick-play-btn').addEventListener('click', startQuickPlay);
+  document.getElementById('guest-quick-play-btn').addEventListener('click', () => {
+    if (authUI.authSubmitting || !authUI.ccMenu.classList.contains('active')) return;
+    if (authUI.enterGuest(game.stats.mageName?.startsWith('Guest ') ? game.stats.mageName.slice(6) : 'Scribe')) startQuickPlay();
+  });
+  document.getElementById('first-spell-btn').addEventListener('click', () => {
+    startPractice(false, { kind: 'lesson', mode: 'lesson', dictionary: 'classic', words: firstSpell });
+  });
+  scribeDrillBtn.addEventListener('click', () => {
+    const words = [...scribe.missedWords];
+    if (words.length) startPractice(false, { kind: 'drill', mode: 'drill', dictionary: scribeRun.dictionary, words: [...words, ...words] });
+  });
 
   openLeaderboardBtn.addEventListener('click', () => {
     openLeaderboard('score');
@@ -1665,6 +1714,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           onMatchEnd: (won, reason) => endDuel(won, reason)
         });
         race.start();
+        syncPlayActions();
+        // The countdown isn't a user gesture; touch users can open the keyboard
+        // with Tap to type. Desktop players are ready to type at FIGHT.
+        if (!touchPointer.matches) focusTyping();
       }
     }, 1000);
 
@@ -1699,7 +1752,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     game.onAttackCast = null;
     // AT-F10: the race owns the arena's cast press and nulls this in stop();
     // clearing it here too means a duel that ends before stop() can never leave
-    // Tab routed into a dead race (the survival ultimate must keep working).
+    // Enter routed into a dead race (the survival ultimate must keep working).
     game.onDuelCast = null;
 
     // Hand the survival death screen back to the menu path (AT-F9): startDuel
@@ -1778,6 +1831,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // (no SPEED box to restore — AT-F12 removed it from the markup)
     document.body.classList.remove('duel-dimension');
     hud.classList.add('hidden');
+    syncPlayActions();
     document.querySelector('.stat-barriers')?.classList.remove('hidden');
     document.getElementById('wave-stat')?.classList.remove('hidden');
     document.getElementById('duel-scorebar')?.classList.add('hidden');
@@ -2361,8 +2415,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    // Dismiss any active magical toasts instantly
-    if (e.key === 'Escape') {
+    // A notification shouldn't swallow an active run's pause or exit shortcut.
+    if (e.key === 'Escape' && !game.isRunning && !scribe.isRunning) {
       const toastContainer = MagicalToast.toastContainer;
       if (toastContainer && toastContainer.children.length > 0) {
         MagicalToast.clearAll();
@@ -2388,6 +2442,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
+      if (e.defaultPrevented || isGameplayControl(e.target)) return;
       // Stop the event from propagating to the hidden mobile input on Desktop
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (e.preventDefault) e.preventDefault();
@@ -2399,23 +2454,52 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Mobile Support ────────────────────────────────────────────────────────
 
-  // Ensure mobile keyboard stays open or re-opens if they tap the screen while playing
-  document.addEventListener('touchstart', (e) => {
-    // Only intercept if we are actively playing and NOT touching a UI button or dropdown
-    const ignoreTags = ['BUTTON', 'SELECT', 'OPTION'];
-    if ((game.isRunning || scribe.isRunning) && !ignoreTags.includes(e.target.tagName)) {
-      // Small timeout helps bypass iOS Safari's aggressive focus blocking
-      setTimeout(() => {
-        mobileInput.focus();
-      }, 50);
-    }
-  });
+  function canTypeInGame() {
+    return game.isRunning && !game.isPaused && !hud.classList.contains('hidden')
+      && (game.gameMode !== 'duel' || !!game.onDuelCast);
+  }
 
-  document.addEventListener('click', (e) => {
-    const ignoreTags = ['BUTTON', 'SELECT', 'OPTION'];
-    if ((game.isRunning || scribe.isRunning) && !ignoreTags.includes(e.target.tagName)) {
-      mobileInput.focus();
+  function syncPlayActions() {
+    const gameActive = canTypeInGame();
+    const duelMode = game.gameMode === 'duel';
+    gameplayActions.hidden = !gameActive;
+    gameplayPauseBtn.hidden = !gameActive || duelMode;
+    gameplayPauseBtn.disabled = game.isBossPhase;
+    mobileNovaBtn.hidden = !gameActive;
+    practiceActions.hidden = !scribe.isRunning;
+    hud.inert = game.isPaused;
+    if (!gameActive && !scribe.isRunning && document.activeElement === mobileInput) mobileInput.blur();
+    updatePlayViewport();
+  }
+  game.onBossPhaseChange = syncPlayActions;
+
+  function focusTyping() {
+    if ((!canTypeInGame() && !scribe.isRunning) || document.querySelector('dialog[open]')) return;
+    if (document.activeElement !== mobileInput) {
+      mobileInput.value = ' ';
+      // Synchronous with the tap so Safari can open its software keyboard.
+      mobileInput.focus({ preventScroll: true });
     }
+  }
+
+  function updatePlayViewport() {
+    if (gameplayActions.hidden) return;
+    const viewport = window.visualViewport;
+    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const inset = Math.max(0, game.canvas.parentElement.getBoundingClientRect().bottom - bottom);
+    gameplayActions.style.setProperty('--play-viewport-inset', `${inset}px`);
+  }
+  window.addEventListener('resize', updatePlayViewport);
+  window.visualViewport?.addEventListener('resize', updatePlayViewport);
+  window.visualViewport?.addEventListener('scroll', updatePlayViewport);
+
+  document.getElementById('gameplay-type-btn').addEventListener('click', focusTyping);
+  document.getElementById('scribe-type-btn').addEventListener('click', focusTyping);
+  game.canvas.addEventListener('click', () => {
+    if (canTypeInGame()) focusTyping();
+  });
+  practiceText.addEventListener('click', (e) => {
+    if (scribe.isRunning && !isGameplayControl(e.target)) focusTyping();
   });
 
   // ── AT-M6 input-bridge hardening (2026-09-28) ────────────────────────────
@@ -2485,7 +2569,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       // space; there is nothing to type, so nothing is typed.
     }
 
-    if (char && (game.isRunning || scribe.isRunning)) {
+    if (char && !game.isPaused && (game.isRunning || scribe.isRunning)) {
       const syntheticEvent = {
         key: char,
         ctrlKey: false,
@@ -2510,15 +2594,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Mobile Ultimate Button
   const castNovaMobile = (e) => {
-    e.preventDefault(); // prevent double-trigger from click if touchstart fires first
-    if (game.isRunning) {
+    if (canTypeInGame()) {
       game.combatSystem.castUltimateSpell();
-      // Keep focus on the typing field after casting
-      mobileInput.focus();
+      // A keyboard-activated button keeps focus for continued navigation.
+      if (e.detail > 0) focusTyping();
     }
   };
 
   mobileNovaBtn.addEventListener('click', castNovaMobile);
-  mobileNovaBtn.addEventListener('touchstart', castNovaMobile);
 
 });

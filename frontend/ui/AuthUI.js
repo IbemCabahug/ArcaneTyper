@@ -68,6 +68,25 @@ export class AuthUI {
         }
     }
 
+    // Shared by named guest entry and the one-action practice entry. Never
+    // change an authenticated identity or make an auth request here.
+    enterGuest(displayName) {
+        if (this.game.stats.isAuthenticated) return false;
+        this.isGuest = true;
+        this.game.stats.isAuthenticated = false;
+        this.game.stats.authUserId = null;
+        this.game.stats.authEmail = null;
+        this.game.stats.mageName = `Guest ${displayName}`;
+        // Save just the guest name; entering local play must not sync a profile.
+        try { localStorage.setItem('typerMaster_mageName', this.game.stats.mageName); } catch { /* Session-only guest. */ }
+        this.ccErrorMsg.innerText = '';
+        this.ccMenu.classList.add('hidden');
+        this.ccMenu.classList.remove('active');
+        this.startMenu.classList.remove('hidden');
+        this.startMenu.classList.add('active');
+        return true;
+    }
+
     /**
      * AT-L8: build the registration Discipline picker from the single roster.
      * The old static `<option>` list offered Scholar/Pyromancer/Oracle, which no
@@ -241,24 +260,7 @@ export class AuthUI {
                 if (this.ccErrorMsg) this.ccErrorMsg.innerText = "A Guest must provide a temporary Title.";
                 return;
             }
-            this.isGuest = true;
-            this.game.stats.isAuthenticated = false; // guests never qualify for admin bypass
-            // AT-F21a: drop the captured auth id too. `isAuthenticated = false`
-            // alone already fails isAdmin()'s first condition, but leaving a real
-            // user's id on the object means the bypass is one flag-flip away on a
-            // shared browser — and this is the exact "next account inherits the
-            // previous one's state" class of bug the PROGRESSION_KEYS list exists
-            // to prevent for localStorage.
-            this.game.stats.authUserId = null;
-            this.game.stats.authEmail = null;
-            this.game.stats.mageName = "Guest " + displayName;
-            this.game.stats.saveProgression();
-
-            this.ccErrorMsg.innerText = '';
-            this.ccMenu.classList.add('hidden');
-            this.ccMenu.classList.remove('active');
-            this.startMenu.classList.remove('hidden');
-            this.startMenu.classList.add('active');
+            this.enterGuest(displayName);
             return;
         }
 

@@ -13,7 +13,7 @@
  *      decides the winner by taking the LOWER self-measured duration, and the
  *      0.85x version would have rewritten that very input inside AT-F9's 75 ms
  *      fairness window;
- *   3. the cast surface is Survival's own — `Tab`/`Enter` -> `castUltimateSpell`
+ *   3. the cast surface is Survival's own — `Enter` -> `castUltimateSpell`
  *      -> `game.onDuelCast`, with `#mobile-nova-btn` riding the same call — and
  *      the arena's seal message survives for the presses the race does not own;
  *   4. host authority: a cast is announced with one `cast` frame (resolved
@@ -249,8 +249,8 @@ check(
 
 // ── 5. the cast surface is Survival's own, and it is handed back ──────────
 check(
-    'Tab/Enter still routes through castUltimateSpell (no second input surface)',
-    inputSrc.includes("if (e.key === 'Tab' || e.key === 'Enter') {") &&
+    'Enter routes through castUltimateSpell and Tab is left for navigation',
+    inputSrc.includes("if (e.key === 'Enter'") && !inputSrc.includes("e.key === 'Tab'") &&
         count(inputSrc, 'castUltimateSpell();') === 1
 );
 check(
@@ -270,7 +270,7 @@ check(
         methodBody('stop').includes('this.game.onDuelCast = null;')
 );
 check(
-    'main.js clears the hook too (a duel that ends before stop() must not eat Tab)',
+    'main.js clears the hook too (a duel that ends before stop() must not eat Enter)',
     count(mainSrc, 'game.onDuelCast = null;') === 1
 );
 check(
@@ -328,7 +328,7 @@ function makeEl(id) {
 }
 for (const id of ['sb-buff-a', 'sb-buff-b', 'mobile-nova-btn', 'mana-hint']) els[id] = makeEl(id);
 els['mobile-nova-btn'].textContent = 'CAST NOVA';
-els['mana-hint'].innerHTML = 'Press <kbd>Tab</kbd> or <kbd>Enter</kbd> to cast Nova!';
+els['mana-hint'].innerHTML = 'Press <kbd>Enter</kbd> to cast Nova!';
 globalThis.document = { getElementById: (id) => els[id] || null };
 
 const { DuelRace } = await import(pathToFileURL(join(root, 'frontend', 'game', 'DuelRace.js')).href);
@@ -405,7 +405,7 @@ const guestClaim = (dur) => ({ raceType: 'claim', idx: 1, dur, player_key: 'key-
         els['sb-buff-b'].textContent === '' && els['sb-buff-b'].classList.contains('hidden'),
         els['sb-buff-b'].textContent);
     check('the cast surface carries the class label for the whole match',
-        els['mobile-nova-btn'].textContent === 'ARCANE SURGE' &&
+        els['mobile-nova-btn'].textContent === 'Cast Arcane Surge' &&
             els['mana-hint'].innerHTML.includes('to cast Arcane Surge!') &&
             typeof game.onDuelCast === 'function',
         els['mobile-nova-btn'].textContent);
@@ -764,21 +764,21 @@ const guestClaim = (dur) => ({ raceType: 'claim', idx: 1, dur, player_key: 'key-
     race.stop();
 }
 
-// (l) a duel leaves no trace: labels, chips and Tab all handed back.
+// (l) a duel leaves no trace: labels, chips and Enter all handed back.
 {
     const { game, race } = buildRace(true, 'Novice');
     race.cast();
     race.stop();
     check('stop() restores the Survival wording and clears the hook',
         els['mobile-nova-btn'].textContent === 'CAST NOVA' &&
-            els['mana-hint'].innerHTML === 'Press <kbd>Tab</kbd> or <kbd>Enter</kbd> to cast Nova!' &&
+            els['mana-hint'].innerHTML === 'Press <kbd>Enter</kbd> to cast Nova!' &&
             game.onDuelCast === null,
         `${els['mobile-nova-btn'].textContent} | ${game.onDuelCast}`);
     check('stop() disarms both mages and blanks both chips',
         race.buffs.A === null && race.buffs.B === null &&
             els['sb-buff-a'].textContent === '' && els['sb-buff-a'].classList.contains('hidden') &&
             els['sb-buff-b'].textContent === '' && els['sb-buff-b'].classList.contains('hidden'));
-    check('a stopped race ignores the press (Tab is the ultimate again)', race.cast() === false);
+    check('a stopped race ignores the press (Enter casts the ultimate again)', race.cast() === false);
 }
 
 console.log('');

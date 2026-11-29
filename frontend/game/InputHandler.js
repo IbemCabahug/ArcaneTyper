@@ -2,6 +2,10 @@ import { FloatingText } from '../FloatingText.js';
 import { Projectile } from '../Projectile.js';
 import { Particle } from '../Particle.js';
 
+export function isGameplayControl(target) {
+    return !!target?.closest?.('button, a[href], select, option, input:not(#mobile-input), textarea, label, [contenteditable], [role="button"], dialog');
+}
+
 export class InputHandler {
     constructor(game) {
         this.game = game;
@@ -18,11 +22,12 @@ export class InputHandler {
     }
 
     handleKeyDown(e) {
-        if (!this.game.isRunning) return;
+        if (!this.game.isRunning || this.game.isPaused || e.defaultPrevented || isGameplayControl(e.target)) return;
 
-        // Check for Ultimate Spell (Tab or Enter key)
-        if (e.key === 'Tab' || e.key === 'Enter') {
-            if (e.preventDefault) e.preventDefault(); // Prevent focus switching
+        // Keep Tab available for navigation to the HUD controls.
+        if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+            e.preventDefault?.();
+            if (e.repeat) return;
             this.game.combatSystem.castUltimateSpell();
             return;
         }

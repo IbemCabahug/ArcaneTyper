@@ -133,7 +133,8 @@ check(
 );
 check(
     'the survival start still honours the selectors (the pin is duel-only)',
-    mainSrc.includes('game.start(difficultySelect.value, selectedMode, selectedDictionary);')
+    /survivalRun = \{ difficulty: difficultySelect\.value, mode: modeSelect\.value, dictionary: dictionarySelect\.value \}/.test(mainSrc) &&
+        mainSrc.includes('game.start(survivalRun.difficulty, survivalRun.mode, survivalRun.dictionary);')
 );
 
 // ── 3. behaviour: the REAL DuelRace learns its opponent's name ─────────────

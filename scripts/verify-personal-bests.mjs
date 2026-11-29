@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { recordPersonalBest } from '../frontend/PersonalBests.js';
+
+const values = new Map();
+const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+const timed = ['scribe', 'timed', 30, 'classic'];
+const record = (value, format = timed, owner = 'guest') => recordPersonalBest(storage, owner, format, value, ' WPM');
+assert.match(record(45), /^New personal best.*45 WPM$/);
+assert.match(record(40), /^Personal best.*45 WPM$/);
+assert.match(record(48), /^New personal best.*48 WPM$/);
+assert.match(record(30, ['scribe', 'timed', 15, 'classic']), /^New personal best.*30 WPM$/);
+assert.match(record(32, ['scribe', 'timed', 30, 'coding']), /^New personal best.*32 WPM$/);
+assert.match(record(20, timed, 'test-account-a'), /^New personal best.*this session.*20 WPM$/);
+assert.match(record(10, timed, 'test-account-b'), /^New personal best.*this session.*10 WPM$/);
+assert.match(record(30), /^Personal best.*48 WPM$/);
+assert.ok(![...values.values()].join().includes('test-account'));
+assert.equal(record(0), '');
+assert.equal(record(NaN), '');
+assert.equal(recordPersonalBest({ getItem: () => '{corrupt' }, 'guest', timed, 20), '');
+assert.equal(recordPersonalBest({ getItem: () => { throw Error('blocked'); } }, 'guest', timed, 20), '');
+console.log('PASS format-specific personal bests, guest/account separation and inaccessible storage');

@@ -98,10 +98,10 @@ try {
 if (runBridge) check('the sliced bridge compiles as a function', true);
 
 /** Drive the real bridge with one synthetic input event. Returns the keys sent. */
-function send({ inputType, data = null, value, isComposing = false }, running = true) {
+function send({ inputType, data = null, value, isComposing = false }, running = true, paused = false) {
     const sent = [];
     const mobileInput = { value: value === undefined ? ' ' : value };
-    const game = { isRunning: running, inputHandler: { handleKeyDown: (e) => sent.push(e.key) } };
+    const game = { isRunning: running, isPaused: paused, inputHandler: { handleKeyDown: (e) => sent.push(e.key) } };
     const scribe = { isRunning: false, handleKeyDown: (e) => sent.push(e.key) };
     runBridge({ inputType, data, isComposing }, mobileInput, game, scribe);
     return { keys: sent, valueAfter: mobileInput.value };
@@ -162,8 +162,9 @@ check('paste is explicitly excluded',
 check('multi-character inserts are handled deliberately, not by accident',
     /e\.data\.slice\(-1\)/.test(body),
     'a committed composition or autocomplete expansion takes its last character');
-check('the dispatch is gated on a run being active',
-    /char && \(game\.isRunning \|\| scribe\.isRunning\)/.test(body));
+const pausedRun = send(CASES[0].ev, true, true);
+check('paused runs do not receive typing and the padding still resets',
+    pausedRun.keys.length === 0 && pausedRun.valueAfter === ' ');
 
 // The padding restore must be the LAST statement in the bridge. An earlier
 // `return` above it reintroduces the accumulate-between-runs bug, and an

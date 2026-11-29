@@ -20,7 +20,7 @@
  * (latency cancels out); the host arbitrates after both claims, or the first
  * claim + CLAIM_WINDOW_MS, or local expiry + grace; |Δ| < 75 ms = dead heat
  * → nobody scores.
- * AT-F10 — class actives in the arena. `Tab`/`Enter` (and the mobile button,
+ * AT-F10 — class actives in the arena. `Enter` (and the mobile button,
  * which routes through the same CombatSystem call) cast the caster's Discipline
  * active, priced in the mana the HUD already shows every match. Every effect is
  * SELF-SIDE and applied by the HOST: the caster arms one buff locally and
@@ -180,7 +180,7 @@ export class DuelRace {
         this.game.onRaceTyped = () => this._onTyped();
         this.game.onRaceMistake = () => this._onMistake();
         this.game.onDuelCombo = (combo) => this._onCombo(combo);
-        this.game.onDuelCast = () => this.cast(); // AT-F10: Tab/Enter in the arena
+        this.game.onDuelCast = () => this.cast(); // AT-F10: Enter in the arena
 
         // Transport + presence — overrides the pre-match handlers
         this.duel.onRace = (p) => this._onRace(p);
@@ -209,7 +209,7 @@ export class DuelRace {
         this.game.onRaceTyped = null;
         this.game.onRaceMistake = null;
         this.game.onDuelCombo = null;
-        this.game.onDuelCast = null;   // AT-F10: Tab is the ultimate again
+        this.game.onDuelCast = null;   // AT-F10: Enter casts the ultimate again
         clearTimeout(this._timeStopTimer);
         this._timeStopTimer = null;
         // AT-F10: disarm both slots, blank both chips and hand the input
@@ -649,7 +649,7 @@ export class DuelRace {
 
     // ── AT-F10: class actives ────────────────────────────────────────────
     /**
-     * Cast this player's Discipline active. `Tab`/`Enter` — and the mobile
+     * Cast this player's Discipline active. `Enter` — and the mobile
      * button, which routes through the same CombatSystem call — arrive here via
      * `game.onDuelCast`.
      *
@@ -834,7 +834,7 @@ export class DuelRace {
 
     /**
      * The arena casts through Survival's own surfaces, so they are re-labelled
-     * for the match: `Tab`/`Enter` (the `#mana-hint` line) and the mobile button.
+     * for the match: `Enter` (the `#mana-hint` line) and the mobile button.
      * No second input surface, and no letter-key conflict with typing.
      */
     _labelCastSurfaces() {
@@ -843,12 +843,12 @@ export class DuelRace {
         const btn = this.$('mobile-nova-btn');
         if (btn) {
             this._novaLabel = btn.textContent;
-            btn.textContent = skill.title.toUpperCase();
+            btn.textContent = `Cast ${skill.title}`;
         }
         const hint = this.$('mana-hint');
         if (hint) {
             this._hintHTML = hint.innerHTML;
-            hint.innerHTML = `Press <kbd>Tab</kbd> or <kbd>Enter</kbd> to cast ${skill.title}!`;
+            hint.innerHTML = `Press <kbd>Enter</kbd> to cast ${skill.title}!`;
         }
     }
 

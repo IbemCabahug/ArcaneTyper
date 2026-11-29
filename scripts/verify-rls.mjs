@@ -230,9 +230,9 @@ check('all five difficulties are covered',
 // Scribe result. All three now branch on isGuest() first. A fourth site added
 // later without the gate would fire a doomed 403 on every guest run.
 const submitSites = [
-    ['Arena game-over', /if \(isGuest\(\)\) \{\s*noteGuestScoreNotShared\(\);\s*\} else \{\s*await leaderboard\.addScore\(\s*game\.difficulty/],
+    ['Survival game-over', /if \(isGuest\(\)\) \{[^}]*\} else if \(mageName && await leaderboard\.isTop10\([^)]*\)\) \{\s*if \(!isGuest\(\) && game\.stats\.authUserId === authUserId\) \{\s*await leaderboard\.addScore\(difficulty/],
     ['pagehide banker', /if \(isGuest\(\)\) \{\s*noteGuestScoreNotShared\(\);\s*\} else \{\s*leaderboard\.queuePendingScore\(/],
-    ['Scribe result', /if \(isGuest\(\)\) \{\s*noteGuestScoreNotShared\(\);\s*\} else \{\s*await leaderboard\.addScore\('scribe'/]
+    ['Scribe result', /if \(isGuest\(\)\) \{[^}]*return;\s*\}\s*const qualifies = await leaderboard\.isTop10\('scribe'[\s\S]{0,450}if \(qualifies && mageName && !isGuest\(\) && game\.stats\.authUserId === authUserId\) \{\s*await leaderboard\.addScore\('scribe'/]
 ];
 for (const [label, pattern] of submitSites) {
     check(`the ${label} submission is gated on isGuest()`, pattern.test(mainSrc));

@@ -2256,43 +2256,112 @@ h2 {
 
 /* ── Mobile Layout & Responsive Support ───────────────── */
 
-/* Hidden native keyboard summoner */
+/* Keep the native input in the frame so focusing it doesn't scroll offscreen. */
 #mobile-input {
   position: absolute;
-  top: -9999px;
-  left: -9999px;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
   opacity: 0;
   pointer-events: none;
 }
 
-/* Utility: hide element from JS on mobile */
-.mobile-hidden {
-  display: none !important;
+.play-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-/* Mobile Nova Button */
-#mobile-nova-btn {
-  position: fixed;
-  bottom: calc(30px + env(safe-area-inset-bottom, 0px));
-  right: 30px;
-  background: rgba(0, 229, 255, 0.2);
-  border: 2px solid #00e5ff;
-  color: #00e5ff;
-  font-family: var(--font-family);
-  font-size: 1.2rem;
-  font-weight: 700;
-  padding: 15px 25px;
-  border-radius: 8px;
-  box-shadow: 0 0 15px rgba(0, 229, 255, 0.4);
-  z-index: 9999;
+.replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.replay-note {
+  margin: 0 0 8px;
+  color: #ddd1e5;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+#practice-results {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, 90vw);
+  max-height: 94%;
+  overflow: auto;
+  background: #110a17;
+  padding: clamp(1rem, 4vh, 2.5rem) clamp(1rem, 5vw, 3rem);
+  border: 2px solid #b892b0;
+  border-radius: 12px;
+  text-align: center;
+  box-shadow: 0 0 30px rgba(184, 146, 176, 0.3);
+}
+
+#wpm-graph-canvas { max-width: 100%; }
+
+#gameplay-actions {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right, 0px));
+  bottom: calc(8px + max(env(safe-area-inset-bottom, 0px), var(--play-viewport-inset, 0px)));
+  left: max(8px, env(safe-area-inset-left, 0px));
+  z-index: 16;
+  pointer-events: none;
+}
+
+#practice-actions {
+  width: 80%;
+  max-width: 800px;
+  margin-bottom: 8px;
+}
+
+.play-action {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-primary);
+  border-radius: 6px;
+  background: #161020;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
   cursor: pointer;
-  /* Hidden by default; JS shows it when game.isRunning */
+  touch-action: manipulation;
+}
+
+.play-action:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+#mobile-nova-btn {
+  border-color: #00e5ff;
+  color: #9af5ff;
+}
+
+.play-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.touch-play-action {
   display: none;
 }
 
-#mobile-nova-btn:active {
-  background: rgba(0, 229, 255, 0.5);
-  transform: scale(0.95);
+/* any-pointer also covers tablets/laptops with a mouse or trackpad attached. */
+@media (any-pointer: coarse) {
+  .touch-play-action {
+    display: inline-block;
+  }
 }
 
 @media (max-width: 768px) {
@@ -2434,15 +2503,8 @@ h2 {
     width: 100%;
   }
 
-  /* Show the Nova button on mobile (override default display:none) when game-running class is applied */
-  #mobile-nova-btn:not(.mobile-hidden) {
-    display: block;
-  }
-}
-
-@media (min-width: 769px) {
-  #mobile-nova-btn {
-    display: none !important;
+  #practice-actions {
+    width: 95%;
   }
 }
 

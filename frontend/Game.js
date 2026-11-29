@@ -123,6 +123,7 @@ export class Game {
         this.combatSystem = new CombatSystem(this);
 
         this.onGameOver = () => { };
+        this.onBossPhaseChange = null;
     }
 
     resizeCanvas() {
@@ -2126,6 +2127,7 @@ export class Game {
 
     startBossPhase() {
         this.isBossPhase = true;
+        this.onBossPhaseChange?.();
         // Per-boss, not per-run: this is what makes the secret achievement count
         // ten INDEPENDENT fights instead of "one Supernova-free run".
         this.supernovaUsedThisBoss = false;
@@ -2186,6 +2188,7 @@ export class Game {
     endBossPhase() {
         this.stats.addScore(1000);
         this.isBossPhase = false;
+        this.onBossPhaseChange?.();
         this.boss = null;
         this._bossSummonsCleared = false;
         this.audio.playLevelUp();

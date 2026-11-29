@@ -92,7 +92,7 @@ check('the block reports a message rather than failing silently',
 // A generous window: the guard sits below a multi-line comment, so a tight
 // bound cuts the comment off and never reaches the check.
 check('Survival refuses to start while a room is live',
-    /function startGame\(\) \{[\s\S]{0,600}?if \(blockedByLiveDuelRoom\(\)\) return;/.test(src),
+    /function startGame\([^)]*\) \{[\s\S]{0,600}?if \(blockedByLiveDuelRoom\(\)\) return;/.test(src),
     'startGame is the path the owner took; it must be guarded');
 check('Practice refuses to start while a room is live',
     /function startPractice\([\s\S]{0,600}?if \(blockedByLiveDuelRoom\(\)\) return;/.test(src),

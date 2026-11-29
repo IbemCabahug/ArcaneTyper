@@ -45,15 +45,19 @@ export class Scribe {
 
     // ─── Public start/stop ────────────────────────────────────────────────────
 
-    start(mode = 'words', duration = 30) {
+    start(mode = 'words', duration = 30, practiceWords = [], localOnly = false) {
+        this.stop(); // Changing format mid-trial must cancel the previous clock.
         this.mode = mode;
+        this.localOnly = localOnly;
         this.duration = duration;
         this.timeLeft = duration;
 
         this.resultsMenu.classList.add('hidden');
         this.container.innerHTML = '';
+        this.cursor = null;
 
         this.words = [];
+        this.missedWords = new Set();
         this.wordElements = [];
         this.currentWordIdx = 0;
         this.currentLetterIdx = 0;
@@ -68,7 +72,10 @@ export class Scribe {
         this._secondsElapsed = 0;
 
         // Generate initial word set
-        if (this.mode === 'timed') {
+        if (this.mode === 'lesson' || this.mode === 'drill') {
+            this.words = [...practiceWords];
+            this._renderAllWords();
+        } else if (this.mode === 'timed') {
             this._appendParagraphs(2); // start with a big buffer (2 paragraphs)
             this._updateTimerDisplay();
         } else {
@@ -80,10 +87,11 @@ export class Scribe {
         this.updateHUD();
         this.isRunning = true;
         this.inputReady = false;
-        setTimeout(() => { this.inputReady = true; }, 100);
+        this.readyTimer = setTimeout(() => { this.inputReady = true; }, 100);
     }
 
     stop() {
+        clearTimeout(this.readyTimer);
         this.isRunning = false;
         this.inputReady = false;
         if (this.tickInterval) {
@@ -167,22 +175,26 @@ export class Scribe {
     }
 
     _updateCursor() {
-        // Remove all active cursors
-        this.container.querySelectorAll('.active').forEach(el => el.classList.remove('active'));
+        // Only the previous caret needs updating, even as timed trials append words.
+        this.cursor?.classList.remove('active', 'active-after');
+        this.cursor = null;
 
         const entry = this.wordElements[this.currentWordIdx];
         if (!entry) return;
 
         const { letters } = entry;
         if (this.currentLetterIdx < letters.length) {
-            letters[this.currentLetterIdx].classList.add('active');
+            this.cursor = letters[this.currentLetterIdx];
+            this.cursor.classList.add('active');
         } else if (entry.extras.length > 0) {
             // cursor after last extra
-            entry.extras[entry.extras.length - 1].classList.add('active');
+            this.cursor = entry.extras[entry.extras.length - 1];
+            this.cursor.classList.add('active');
         } else {
             // cursor at end of word — show after last letter
             if (letters.length > 0) {
-                letters[letters.length - 1].classList.add('active-after');
+                this.cursor = letters[letters.length - 1];
+                this.cursor.classList.add('active-after');
             }
         }
 
@@ -253,12 +265,14 @@ export class Scribe {
                 setTimeout(() => spark.remove(), 400);
 
             } else {
+                this._markMissedWord();
                 this.currentStreak = 0;
                 letterEl.className = 'letter incorrect';
             }
             this.currentLetterIdx++;
         } else {
             // Over-typed — append red extra span
+            this._markMissedWord();
             const extra = document.createElement('span');
             extra.className = 'letter extra incorrect';
             extra.textContent = key;
@@ -276,6 +290,7 @@ export class Scribe {
         // Count skipped (untyped) letters as wrong keystrokes — affects accuracy
         const remaining = entry.letters.length - this.currentLetterIdx;
         if (remaining > 0) {
+            this._markMissedWord();
             this.currentStreak = 0;
             this.keystrokes += remaining;
             // correctKeystrokes is NOT incremented — these are errors
@@ -298,12 +313,17 @@ export class Scribe {
         }
 
         // In words mode: finished all words?
-        if (this.mode === 'words' && this.currentWordIdx >= this.words.length) {
+        if (this.mode !== 'timed' && this.currentWordIdx >= this.words.length) {
             this.finishTrial();
             return;
         }
 
         this._updateCursor();
+    }
+
+    _markMissedWord() {
+        // Store prompt words, never the player's input. Bound the local drill.
+        if (this.missedWords.size < 8) this.missedWords.add(this.words[this.currentWordIdx]);
     }
 
     _handleBackspace() {
@@ -437,7 +457,7 @@ export class Scribe {
         // that looks like a cleanup and is a balance disaster. The divisor and
         // the multiplier cancelled, so the surviving expression is the whole
         // truth and is written out plainly.
-        if (this.stats) {
+        if (this.stats && !this.localOnly) {
             if (this.stats.addXP) this.stats.addXP(scribeScore);
             if (this.stats.logRunToSupabase) this.stats.logRunToSupabase('scribe', wpm, accuracy, scribeScore);
         }

@@ -15,11 +15,10 @@
 
 <body>
   <div id="app">
-    <!-- Hidden input to trap mobile keyboard events -->
-    <input type="text" id="mobile-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-      style="opacity: 0; position: absolute; top: -1000px; left: -1000px; width: 1px; height: 1px; pointer-events: none;" />
-
     <div id="game-container">
+      <!-- Programmatically focused typing field for the software keyboard. -->
+      <input type="text" id="mobile-input" aria-label="Gameplay typing" tabindex="-1"
+        autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
       <!-- HUD Overlay -->
       <div id="hud" class="hidden">
         <div class="hud-left">
@@ -45,7 +44,7 @@
               <div id="mana-bar-fill" class="mana-bar-fill"></div>
               <span id="mana-text" class="mana-text">0 / 10</span>
             </div>
-            <span id="mana-hint" class="mana-hint hidden">Press <kbd>Tab</kbd> or <kbd>Enter</kbd> to cast Nova!</span>
+            <span id="mana-hint" class="mana-hint hidden">Press <kbd>Enter</kbd> to cast Nova!</span>
           </div>
         </div>
 
@@ -175,6 +174,10 @@
             <button id="practice-btn" class="primary-btn"
               style="background: linear-gradient(45deg, #1e0b2b, #4a2c68); border-color: #b892b0;">THE SCRIBE'S TRIAL
               (PRACTICE)</button>
+            <div class="replay-actions">
+              <button id="quick-play-btn" type="button" class="play-action">Quick Play · 30s</button>
+              <button id="first-spell-btn" type="button" class="play-action">First Spell</button>
+            </div>
             <button id="workshop-btn" class="primary-btn"
               style="background: linear-gradient(45deg, #2b1b0b, #684a2c); border-color: #ffd700;">THE
               WORKSHOP (UPGRADES)</button>
@@ -326,6 +329,7 @@
           <div class="stat-row"><span>Longest Streak:</span> <span id="go-streak">0</span></div>
         </div>
 
+        <p id="survival-best" class="replay-note" hidden></p>
         <div id="new-highscore-form" class="hidden"
           style="margin-bottom: 2rem; display: flex; flex-direction: column; align-items: center; gap: 10px;">
           <h3 style="color: var(--accent-primary); letter-spacing: 2px;">NEW LEGEND!</h3>
@@ -797,19 +801,19 @@
           </div>
         </div>
 
+        <div id="practice-actions" class="play-actions" hidden>
+          <button type="button" id="scribe-type-btn" class="play-action touch-play-action">Tap to type</button>
+          <button type="button" id="scribe-exit-btn" class="play-action" title="Exit trial (Escape)">Exit trial</button>
+        </div>
+        <p id="scribe-guide" class="replay-note" hidden></p>
+
         <div id="practice-text-container"
           style="width: 80%; max-width: 800px; max-height: 38vh; overflow-y: hidden; font-size: 1.4rem; color: #666; line-height: 1.8; text-align: left; position: relative; padding-bottom: 2rem;">
           <!-- Words injected here via JS -->
         </div>
 
-        <div style="margin-top: 1.5rem; color: #888; font-size: 0.85rem;">
-          Continue typing to cast. Press <kbd style="background: #333; padding: 2px 6px; border-radius: 4px;">Esc</kbd>
-          to end trial.
-        </div>
-
         <!-- Practice Results -->
-        <div id="practice-results" class="hidden"
-          style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #110a17; padding: clamp(1rem, 4vh, 2.5rem) clamp(1.5rem, 5vw, 3rem); border: 2px solid #b892b0; border-radius: 12px; text-align: center; box-shadow: 0 0 30px rgba(184, 146, 176, 0.3); width: min(420px, 90vw); box-sizing: border-box;">
+        <div id="practice-results" class="hidden">
           <h2 style="color: #ffd700; margin-bottom: 1.2rem; font-size: 1.6rem;">TRIAL COMPLETE</h2>
 
           <!-- Main stats grid -->
@@ -847,9 +851,11 @@
             <button id="scribe-submit-btn" class="primary-btn" style="padding: 10px 20px;">SEAL IN HISTORY</button>
           </div>
 
-          <div style="display: flex; justify-content: center; gap: 10px;">
+          <p id="scribe-best" class="replay-note" hidden></p>
+          <div class="replay-actions">
             <button id="practice-return-btn" class="primary-btn">ARCHIVES</button>
             <button id="practice-retry-btn" class="primary-btn">PRACTICE AGAIN</button>
+            <button id="scribe-drill-btn" class="play-action" type="button" hidden>Practice missed words</button>
           </div>
         </div>
       </div>
@@ -908,6 +914,7 @@
 
             <button id="cc-create-btn" class="primary-btn auth-submit-btn">ENTER LIBRARY</button>
             <button id="cc-guest-btn" class="primary-btn auth-guest-btn">PLAY AS GUEST</button>
+            <button id="guest-quick-play-btn" class="play-action" type="button">Quick Play · 30s practice</button>
           </div>
 
           <a href="#" id="cc-toggle-mode" class="auth-toggle-link">I need to register a new Mage Card.</a>
@@ -1111,8 +1118,11 @@
         60 FPS
       </div>
 
-      <!-- Mobile Support Elements -->
-      <button id="mobile-nova-btn" class="primary-btn hidden">CAST NOVA</button>
+      <div id="gameplay-actions" class="play-actions" hidden>
+        <button type="button" id="gameplay-type-btn" class="play-action touch-play-action">Tap to type</button>
+        <button type="button" id="mobile-nova-btn" class="play-action touch-play-action" hidden>CAST NOVA</button>
+        <button type="button" id="gameplay-pause-btn" class="play-action" title="Pause (Escape)" hidden>Pause</button>
+      </div>
     </div>
   </div>
   <script type="module" src="/main.js"></script>
