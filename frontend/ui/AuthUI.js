@@ -111,19 +111,22 @@ export class AuthUI {
         this.ccClass.value = DEFAULT_MAGE_CLASS;
     }
 
+    _syncCredentialFields() {
+        this.ccUsernameLabel.innerText = this.isLoginMode ? 'Owl Delivery (Email Address):' : 'True Name (Username):';
+        this.ccToggleMode.innerText = this.isLoginMode ? 'I need to register a new Mage Card.' : 'Already have a Mage Card?';
+        this.ccUsername.type = this.isLoginMode ? 'email' : 'text';
+        this.ccUsername.placeholder = this.isLoginMode ? 'e.g. mage@library.com' : 'e.g. invoker123';
+        this.ccPassword.autocomplete = this.isLoginMode ? 'current-password' : 'new-password';
+    }
+
     setupListeners() {
         // Password Visibility Toggle
         if (this.togglePasswordBtn && this.ccPassword) {
             this.togglePasswordBtn.addEventListener('click', () => {
-                if (this.ccPassword.type === 'password') {
-                    this.ccPassword.type = 'text';
-                    this.togglePasswordBtn.classList.add('revealed');
-                    this.togglePasswordBtn.title = "Hide Password";
-                } else {
-                    this.ccPassword.type = 'password';
-                    this.togglePasswordBtn.classList.remove('revealed');
-                    this.togglePasswordBtn.title = "Dispel Illusion (Reveal Password)";
-                }
+                const reveal = this.ccPassword.type === 'password';
+                this.ccPassword.type = reveal ? 'text' : 'password';
+                this.togglePasswordBtn.setAttribute('aria-pressed', String(reveal));
+                this.togglePasswordBtn.title = reveal ? 'Hide password' : 'Show password';
             });
         }
 
@@ -133,6 +136,7 @@ export class AuthUI {
                 e.preventDefault();
                 this.isLoginMode = !this.isLoginMode;
                 this.ccErrorMsg.innerText = '';
+                this._syncCredentialFields();
 
                 if (this.isLoginMode) {
                     this.ccTitle.innerText = "MAGE RECOGNITION";
@@ -142,22 +146,16 @@ export class AuthUI {
                     if (!this.lockoutUntil || Date.now() >= this.lockoutUntil) {
                         this.ccCreateBtn.innerText = "ENTER LIBRARY";
                     }
-                    this.ccToggleMode.innerText = "I need to register a new Mage Card.";
                     this.ccEmailContainer.style.display = 'none';
-                    this.ccUsernameLabel.innerText = "Owl Delivery (Email Address):";
-                    this.ccUsername.placeholder = "e.g. mage@library.com";
                 } else {
                     this.ccTitle.innerText = "MAGE REGISTRATION";
                     this.ccSubtitle.innerText = "Forge your identity before entering the library.";
                     this.ccClassContainer.style.display = 'flex';
                     this.ccNicknameContainer.style.display = 'flex';
                     this.ccEmailContainer.style.display = 'flex';
-                    this.ccUsernameLabel.innerText = "True Name (Username):";
-                    this.ccUsername.placeholder = "e.g. invoker123";
                     if (!this.lockoutUntil || Date.now() >= this.lockoutUntil) {
                         this.ccCreateBtn.innerText = "SEAL MAGE CARD";
                     }
-                    this.ccToggleMode.innerText = "Already have a Mage Card?";
                 }
 
                 if (this.lockoutUntil && Date.now() < this.lockoutUntil) {
@@ -202,6 +200,7 @@ export class AuthUI {
                 this.ccErrorMsg.innerText = '';
 
                 this.isLoginMode = true;
+                this._syncCredentialFields();
                 this.ccTitle.innerText = "MAGE RECOGNITION";
                 this.ccSubtitle.innerText = "Speak your Owl Delivery and Incantation.";
 

@@ -35,11 +35,55 @@ try {
     };
     await page.waitForSelector('#character-creation-menu.active, #start-menu.active', { visible: true });
     if (await visible('#character-creation-menu')) {
+        await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
+        await page.focus('#cc-password');
+        await page.keyboard.press('Tab');
+        assert.equal(await focusId(), 'toggle-password-btn');
+        for (const revealed of [true, false]) {
+            await page.keyboard.press('Space');
+            assert.equal(await page.$eval('#cc-password', el => el.type), revealed ? 'text' : 'password');
+            assert.equal(await page.$eval('#toggle-password-btn', el => el.getAttribute('aria-pressed')), String(revealed));
+        }
+        await page.focus('#cc-toggle-mode');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.$eval('#cc-password', el => el.autocomplete), 'new-password');
+        assert.equal(await page.$$eval('.auth-card input, .auth-card select', fields =>
+            fields.every(field => [...field.labels].some(label => label.textContent.trim()))), true);
+        assert.doesNotMatch(await page.$eval('meta[name="viewport"]', el => el.content), /maximum-scale|user-scalable=no/i);
+        const session = await page.createCDPSession();
+        await session.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+        await page.waitForFunction(() => visualViewport.scale >= 1.99);
+        for (const selector of ['#cc-create-btn', '#cc-guest-btn']) {
+            assert.equal(await page.$eval(selector, el => {
+                el.focus();
+                el.scrollIntoView({ block: 'center' });
+                const { x, y, width, height } = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }), true, selector + ' reachable in zoomed landscape registration');
+        }
+        await session.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+        await session.detach();
+        await tap('#cc-guest-btn');
+        await tap('#cc-guest-cancel-mode');
+        assert.equal(await page.$eval('#cc-password', el => el.autocomplete), 'current-password');
+        assert.match(await page.$eval('#cc-toggle-mode', el => el.textContent), /register/i);
         await tap('#cc-guest-btn');
         await page.type('#cc-name', 'Touch Test');
         await tap('#cc-create-btn');
     }
     await page.waitForSelector('#start-btn', { visible: true });
+    for (const closeKey of ['Escape', 'Enter']) {
+        await page.focus('#open-leaderboard-btn');
+        await page.keyboard.press('Enter');
+        assert.equal(await focusId(), 'leaderboard-title');
+        await page.keyboard.down('Shift');
+        await page.keyboard.press('Tab');
+        await page.keyboard.up('Shift');
+        assert.equal(await focusId(), 'close-leaderboard-btn');
+        await page.keyboard.press(closeKey);
+        assert.equal(await focusId(), 'open-leaderboard-btn');
+    }
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     assert.equal(await visible('#gameplay-actions'), false);
     await tap('#start-btn');
     await page.evaluate(() => {
@@ -105,7 +149,7 @@ try {
     assert.equal(await visible('#mobile-nova-btn'), false);
     assert.equal(await visible('#gameplay-type-btn'), false);
     assert.deepEqual(errors, []);
-    console.log('PASS Chromium: seven touch layouts, single cast, keyboard navigation, pause/resume and boss guard, settings focus, Scribe recovery and exit.');
+    console.log('PASS Chromium: auth labels, keyboard reveal, zoomed landscape registration, board focus, seven touch layouts, pause/resume, casting and Scribe exit.');
 } finally {
     await browser?.close();
     await server.close();

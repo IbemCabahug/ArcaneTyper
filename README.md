@@ -5,11 +5,6 @@
 
 **Play now:** [arcane-typer.vercel.app](https://arcane-typer.vercel.app)
 
-<!-- Screenshot placeholder: capture the start menu or a live survival run,
-     save as docs/screenshot.png, then uncomment:
-![ArcaneTyper gameplay](docs/screenshot.png)
--->
-
 ## Game modes
 
 - **Arcane Defense (Survival)** — words spawn as incoming threats; type them
@@ -40,33 +35,43 @@
 |------------|---------------------------------------------------|
 | Frontend   | JavaScript SPA built with Vite                    |
 | Backend    | Supabase — accounts, scores, duels                |
-| Charts     | Chart.js                                          |
+| Charts     | Canvas                                            |
 
 ## Run locally
 
-Prerequisites: Node.js 18+ and a free [Supabase](https://supabase.com)
-project.
+Prerequisite: Node.js `^20.19.0 || >=22.12.0`. A Supabase project is
+optional for guest play and required for cloud accounts.
 
 ```bash
 git clone https://github.com/IbemCabahug/ArcaneTyper
-cd ArcaneTyper/frontend
-npm install
-cp ../.env.example .env   # then fill in your Supabase values
+cd ArcaneTyper
+cp .env.example .env
+npm ci --prefix frontend
 npm run dev
 ```
 
+Open the local URL printed by Vite. Choose **Quick Play · 30s practice**
+or **Play as Guest** to play without cloud configuration. On PowerShell,
+use `Copy-Item .env.example .env` in place of `cp` if preferred.
+
 ### Configuration
 
-Copy `.env.example` to `.env` (frontend root) and set:
+For cloud sign-in and registration, set these public values in the repository
+root `.env` file:
 
 | Variable                 | Description                              |
 |--------------------------|------------------------------------------|
 | `VITE_SUPABASE_URL`      | Your Supabase project URL               |
 | `VITE_SUPABASE_ANON_KEY` | Your Supabase anonymous (public) key    |
+| `VITE_TURNSTILE_SITE_KEY` | Your Cloudflare Turnstile public site key |
+
+Enable CAPTCHA protection in Supabase Auth with the matching Turnstile secret.
+Keep the secret in the Supabase dashboard, not in the Vite environment file.
+Restart the dev server after changing environment values.
 
 ## Building for production
 
 ```bash
-npm run build    # outputs to dist/
+npm run build    # outputs to frontend/dist/
 npm run preview  # serve the build locally
 ```

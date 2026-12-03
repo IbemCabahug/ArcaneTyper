@@ -1235,20 +1235,10 @@ h1 .highlight {
   box-shadow: 0 0 10px rgba(255, 215, 0, 0.4);
 }
 
-/* Password Toggle Reveal */
-#toggle-password-btn:hover {
-  color: #ffd700 !important;
-  filter: drop-shadow(0 0 5px rgba(255, 215, 0, 0.8));
-}
-
-#toggle-password-btn.revealed {
-  color: var(--accent-primary) !important;
-  filter: drop-shadow(0 0 8px var(--accent-glow));
-}
-
 /* Leaderboard Specific Styles */
 #leaderboard-menu {
   width: 100%;
+  overflow-y: auto;
 }
 
 .leaderboard-tabs {
@@ -4517,6 +4507,7 @@ h2 {
 
 .auth-card-shell {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
   width: 100%;
@@ -4602,15 +4593,18 @@ h2 {
   width: 100%;
 }
 
-.auth-password-wrap input {
-  padding-right: 32px;
+#character-creation-menu .auth-password-wrap .auth-input {
+  padding-inline-end: 38px;
 }
 
 .auth-password-toggle {
   position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
+  inset-inline-end: 3px;
+  inset-block: 0;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
   color: var(--text-muted);
   display: flex;
@@ -4620,9 +4614,15 @@ h2 {
 }
 
 .auth-password-toggle:hover,
-.auth-password-toggle.revealed {
+.auth-password-toggle[aria-pressed="true"] {
   color: var(--accent-primary);
   text-shadow: 0 0 6px var(--accent-glow);
+}
+
+.auth-password-toggle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+  border-radius: 5px;
 }
 
 /* Reserved container for Cloudflare Turnstile: 

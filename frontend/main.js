@@ -175,6 +175,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const forfeitBtn = document.getElementById('forfeit-btn');
   const openLeaderboardBtn = document.getElementById('open-leaderboard-btn');
   const closeLeaderboardBtn = document.getElementById('close-leaderboard-btn');
+  const leaderboardTitle = document.getElementById('leaderboard-title');
+  let leaderboardOpener = null;
   const workshopBtn = document.getElementById('workshop-btn');
   const closeWorkshopBtn = document.getElementById('close-workshop-btn');
   const tabBtns = document.querySelectorAll('.tab-btn');
@@ -984,11 +986,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Leaderboard ───────────────────────────────────────────────────────────
 
-  function openLeaderboard(category = 'score', forceDifficulty = null) {
+  function openLeaderboard(opener, category = 'score', forceDifficulty = null) {
+    leaderboardOpener = opener;
     startMenu.classList.remove('active');
     startMenu.classList.add('hidden');
     leaderboardMenu.classList.remove('hidden');
     leaderboardMenu.classList.add('active');
+    leaderboardTitle.focus();
 
     if (forceDifficulty) {
       leaderboardDifficultyFilter.value = forceDifficulty;
@@ -997,6 +1001,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     renderLeaderboard(category);
+  }
+
+  function closeLeaderboard() {
+    leaderboardMenu.classList.remove('active');
+    leaderboardMenu.classList.add('hidden');
+    startMenu.classList.remove('hidden');
+    startMenu.classList.add('active');
+    leaderboardOpener?.focus();
+    leaderboardOpener = null;
   }
 
   async function renderLeaderboard(category) {
@@ -1123,15 +1136,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (words.length) startPractice(false, { kind: 'drill', mode: 'drill', dictionary: scribeRun.dictionary, words: [...words, ...words] });
   });
 
-  openLeaderboardBtn.addEventListener('click', () => {
-    openLeaderboard('score');
+  openLeaderboardBtn.addEventListener('click', (e) => {
+    openLeaderboard(e.currentTarget);
   });
 
-  closeLeaderboardBtn.addEventListener('click', () => {
-    leaderboardMenu.classList.remove('active');
-    leaderboardMenu.classList.add('hidden');
-    startMenu.classList.remove('hidden');
-    startMenu.classList.add('active');
+  closeLeaderboardBtn.addEventListener('click', closeLeaderboard);
+
+  leaderboardMenu.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    if (e.shiftKey && (e.target === leaderboardTitle || e.target === leaderboardDifficultyFilter)) {
+      e.preventDefault();
+      closeLeaderboardBtn.focus();
+    } else if (!e.shiftKey && e.target === closeLeaderboardBtn) {
+      e.preventDefault();
+      leaderboardDifficultyFilter.focus();
+    }
   });
 
   const mageAvatarBg = document.getElementById('background-mage');
@@ -2405,6 +2424,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && leaderboardMenu.classList.contains('active')) {
+      e.preventDefault();
+      closeLeaderboard();
+      return;
+    }
+
     // Keyboard quick-start: Enter to begin from start menu
     if (e.key === 'Enter' && startMenu.classList.contains('active') && !startMenu.classList.contains('hidden') && !startMenu.classList.contains('menu-behind') && startMenu.style.filter !== 'blur(4px)') {
       const activeTag = document.activeElement ? document.activeElement.tagName : '';
