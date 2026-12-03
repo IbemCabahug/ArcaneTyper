@@ -8,12 +8,8 @@ const LOCAL_KEY = 'typermaster_hall_of_fame_v2';
  * Whether the live `leaderboard` table actually has the `streak` column.
  *
  * Observed MISSING on 2026-09-23 (GET ?select=streak -> HTTP 400 / 42703), which
- * made every leaderboard read fail and silently fall back to the per-browser
- * cache. The flag is session-scoped on purpose: it starts as "unknown", we ask
- * for `streak` once, and if the column is absent we degrade for the rest of the
- * session. Once the migration is applied the first request simply succeeds, so
- * the client heals itself with no cache to invalidate.
- * `null` = unknown, `true` = present, `false` = absent.
+ * made every leaderboard read fail. If a query confirms the column is absent,
+ * omit it until the next page load so the other boards can still answer.
  */
 let _hasStreakColumn = null;
 
@@ -30,6 +26,8 @@ export class Leaderboard {
         // live page. A replay that resolves to "did not qualify" returns ok so
         // the item is consumed without ever writing.
         syncQueue.register('pending-score', async (payload) => {
+            // Earlier versions queued public scores for Scribe practice.
+            if (payload.difficulty === 'scribe') return { ok: true };
             const qualifies = await this.isTop10(
                 payload.difficulty, payload.score, payload.wpm,
                 payload.accuracy, payload.streak || 0
@@ -110,38 +108,31 @@ export class Leaderboard {
         this._saveLocal();
     }
 
-    // ─── Public API (all async) ─────────────────────────────────────────────
+    // ─── Public API ─────────────────────────────────────────────────────────
 
-    /**
-     * Returns top 10 entries for a given difficulty, sorted by the given category field.
-     * 1 row per player — no duplicates.
-     *
-     * Degradation rules (2026-09-23 hardening):
-     *   - the DB answers            → those rows, plus any already-queued local row
-     *   - the DB is unreachable     → the local cache (dbHealth reports OFFLINE)
-     *   - the schema lacks `streak` → the local cache for the streak board only,
-     *                                 with dbHealth reporting schema drift
-     */
+    /** Returns public rows, or null when the public read is unavailable. */
     async getTopScores(difficulty, category) {
-        const remote = await this._fetchTop(difficulty, category);
-        const local = this._local[difficulty]?.[category] || [];
+        try {
+            return await this._fetchTop(difficulty, category);
+        } catch (error) {
+            dbHealth.reportFailure(error, 'leaderboard select');
+            console.warn('[Leaderboard] Public read failed:', describeError(error));
+            return null;
+        }
+    }
 
-        if (!remote) return local;
-
-        // Rows the server has not accepted yet (queued while it was paused) are
-        // merged in so a qualifying run is never invisible. They are matched by
-        // name and only for this difficulty, so nothing is fabricated.
-        const queuedNames = new Set(
-            syncQueue.pending('leaderboard')
-                .filter(item => item.payload && item.payload.difficulty === difficulty)
-                .map(item => item.payload.name)
-        );
-        const localOnly = local.filter(entry =>
-            queuedNames.has(entry.name) && !remote.some(r => r.name === entry.name));
-
-        return [...remote, ...localOnly]
-            .sort((a, b) => (b[category] ?? 0) - (a[category] ?? 0))
-            .slice(0, 10);
+    getBrowserScores(difficulty, category) {
+        const cached = this._local[difficulty]?.[category];
+        const local = Array.isArray(cached) ? cached.filter(Boolean) : [];
+        const pending = syncQueue.pending().filter(item => {
+            if (item?.kind !== 'leaderboard' && item?.kind !== 'pending-score') return false;
+            const { payload } = item;
+            if (!payload || payload.difficulty !== difficulty || !Number.isFinite(payload[category])) return false;
+            if (category === 'accuracy') return payload.score > 500;
+            if (category === 'streak') return payload.streak > 0;
+            return true;
+        }).sort((a, b) => b.payload[category] - a.payload[category]);
+        return { local, pending };
     }
 
     /**
@@ -159,14 +150,11 @@ export class Leaderboard {
         const columns = withStreak
             ? 'name, score, wpm, accuracy, streak, created_at'
             : 'name, score, wpm, accuracy, created_at';
-        // Without `streak`, ordering the streak board by it would 400 too.
-        const orderColumn = (category === 'streak' && !withStreak) ? 'score' : category;
-
         const { data, error } = await supabase
             .from('leaderboard')
             .select(columns)
             .eq('difficulty', difficulty)
-            .order(orderColumn, { ascending: false })
+            .order(category, { ascending: false })
             .limit(10);
 
         if (error) {
@@ -178,13 +166,14 @@ export class Leaderboard {
                 return this._fetchTop(difficulty, category);
             }
             dbHealth.reportFailure(error, 'leaderboard select');
-            console.warn('[Leaderboard] Supabase getTopScores error, using local cache:', describeError(error));
+            console.warn('[Leaderboard] Public read failed:', describeError(error));
             return null;
         }
 
+        if (!Array.isArray(data)) return null;
         if (withStreak) dbHealth.reportSuccess();
 
-        return (data || []).map(row => ({ ...row, streak: Number(row.streak || 0) }));
+        return data.map(row => ({ ...row, streak: Number(row.streak || 0) }));
     }
 
     /**
@@ -310,6 +299,7 @@ export class Leaderboard {
      * @returns {Promise<{ok:boolean, retryable?:boolean}>}
      */
     async _insertRow(payload) {
+        if (payload.difficulty === 'scribe') return { ok: true };
         if (!supabase) return { ok: false, retryable: false };
 
         const { error } = await supabase.from('leaderboard').insert([payload]);

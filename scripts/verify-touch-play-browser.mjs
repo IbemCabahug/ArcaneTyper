@@ -7,7 +7,7 @@ import { createServer } from '../frontend/node_modules/vite/dist/node/index.js';
 // Optional local Chromium smoke test. Block external requests and load no project .env.
 process.env.VITE_SUPABASE_URL = '';
 process.env.VITE_SUPABASE_ANON_KEY = '';
-const server = await createServer({ root: fileURLToPath(new URL('../frontend/', import.meta.url)), server: { host: '127.0.0.1', port: 0 } });
+const server = await createServer({ root: fileURLToPath(new URL('../frontend/', import.meta.url)), envFile: false, server: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
     await server.listen();
@@ -90,6 +90,25 @@ try {
         window.castCalls = 0;
         window.game.combatSystem.castUltimateSpell = () => { window.castCalls++; };
     });
+    const animations = () => page.evaluate(() => {
+        const stats = window.game.stats;
+        const combo = stats.combo;
+        stats.combo = 20;
+        stats.updateHUD();
+        const names = [
+            getComputedStyle(document.querySelector('#app'), '::before').animationName,
+            getComputedStyle(document.querySelector('.arena-lobby-waiting-copy')).animationName,
+            getComputedStyle(document.querySelector('#combo-display')).animationName,
+        ];
+        stats.combo = combo;
+        stats.updateHUD();
+        return names;
+    });
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+    assert.deepEqual(await animations(), ['floatUp', 'pulseOpacity', 'pulseCombo']);
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    assert.deepEqual(await animations(), ['none', 'none', 'pulseCombo']);
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
     for (const [width, height] of [[320, 568], [390, 844], [844, 390], [768, 1024], [820, 1180], [1024, 768], [1180, 820]]) {
         await page.setViewport({ width, height, isMobile: true, hasTouch: true });
         assert.equal(await page.$eval('#mobile-nova-btn', el => {
@@ -149,7 +168,7 @@ try {
     assert.equal(await visible('#mobile-nova-btn'), false);
     assert.equal(await visible('#gameplay-type-btn'), false);
     assert.deepEqual(errors, []);
-    console.log('PASS Chromium: auth labels, keyboard reveal, zoomed landscape registration, board focus, seven touch layouts, pause/resume, casting and Scribe exit.');
+    console.log('PASS Chromium: auth labels, keyboard reveal, zoomed landscape registration, board focus, reduced motion, seven touch layouts, pause/resume, casting and Scribe exit.');
 } finally {
     await browser?.close();
     await server.close();

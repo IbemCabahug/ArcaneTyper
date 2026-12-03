@@ -137,14 +137,8 @@ check('no split-on-a-single-space survives anywhere in Scribe.js',
 // that to the Hall of Fame. So a player's own Recent Runs and the public board
 // disagreed about the same run by a factor of ten.
 //
-// This executes the REAL `Scribe.prototype.finishTrial` (imported, not
-// reconstructed — the header of this file records what a `new Function` slice
-// cost this repo once) against stubbed getters and a recording Stats, then
-// reads back all three numbers the method hands out: the XP award, the
-// `run_history` score, and the score passed to `onTrialComplete` for the board.
-// The bug is precisely that these disagree, so the guard asserts they are the
-// same value.
-function runRealFinishTrial({ wpm, accuracy }) {
+// Check the real finishTrial for personal progress and the results callback.
+function runRealFinishTrial({ wpm, accuracy, localOnly = false }) {
     const calls = { xp: [], runs: [], trial: null };
     const el = () => ({ innerText: '', classList: { add() { }, remove() { } } });
     const s = Object.create(Scribe.prototype);
@@ -153,6 +147,7 @@ function runRealFinishTrial({ wpm, accuracy }) {
         logRunToSupabase: (mode, w, a, score) => calls.runs.push({ mode, wpm: w, accuracy: a, score })
     };
     s.stop = () => { };
+    s.localOnly = localOnly;
     s.getWPM = () => wpm;
     s.getRawWPM = () => wpm;
     s.getAccuracy = () => accuracy;
@@ -160,8 +155,7 @@ function runRealFinishTrial({ wpm, accuracy }) {
     s.resWpm = el(); s.resRawWpm = el(); s.resAcc = el(); s.resConsistency = el();
     s.resultsMenu = el();
     s.wpmSamples = [10, 20, 30];
-    s.maxStreak = 7;
-    s.onTrialComplete = (w, r, a, c, samples, streak, score) => { calls.trial = { score, streak }; };
+    s.onTrialComplete = (...metrics) => { calls.trial = metrics; };
     s.finishTrial();
     return calls;
 }
@@ -176,9 +170,6 @@ for (const { wpm, accuracy } of [{ wpm: 60, accuracy: 100 }, { wpm: 83, accuracy
     const want = CANONICAL(wpm, accuracy);
     const tag = `(wpm ${wpm}, acc ${accuracy})`;
 
-    check(`AT-L9 ${tag}: run_history and the Hall of Fame record the SAME score`,
-        r.runs.length === 1 && r.trial && r.runs[0].score === r.trial.score,
-        `run_history ${r.runs[0]?.score} vs leaderboard ${r.trial?.score}`);
     check(`AT-L9 ${tag}: that score is the canonical un-multiplied value`,
         r.runs[0]?.score === want, `got ${r.runs[0]?.score}, expected ${want}`);
     check(`AT-L9 ${tag}: the run is logged as a 'scribe' run`,
@@ -188,9 +179,13 @@ for (const { wpm, accuracy } of [{ wpm: 60, accuracy: 100 }, { wpm: 83, accuracy
     check(`AT-L9 ${tag}: XP is UNCHANGED from the pre-fix award`,
         r.xp.length === 1 && r.xp[0] === LEGACY_XP(wpm, accuracy),
         `got ${r.xp[0]}, legacy award was ${LEGACY_XP(wpm, accuracy)}`);
-    check(`AT-L9 ${tag}: the streak still reaches the board callback`,
-        r.trial?.streak === 7);
+    check(`AT-L9 ${tag}: results still receive the practice metrics`,
+        JSON.stringify(r.trial) === JSON.stringify([wpm, wpm, accuracy, 90, [10, 20, 30]]));
 }
+
+const localTrial = runRealFinishTrial({ wpm: 60, accuracy: 95, localOnly: true });
+check('Quick Play and drills show metrics without adding XP or run history',
+    localTrial.trial?.[0] === 60 && localTrial.xp.length === 0 && localTrial.runs.length === 0);
 
 // The score must be defined in exactly ONE place. Two copies are what drifted,
 // so a second copy is the regression even when both happen to agree today.
@@ -205,13 +200,9 @@ check('AT-L9 no x10 multiplier survives in the Scribe score path',
 check('AT-L9 XP is not silently divided by 10 any more',
     !/addXP\(Math\.floor\(scribeScore \/ 10\)\)/.test(scribeLive),
     'the /10 only ever cancelled the *10; keeping it alone would cut XP tenfold');
-check('AT-L9 finishTrial hands its score to the board callback',
-    /onTrialComplete\([^)]*this\.maxStreak,\s*scribeScore\)/.test(scribeLive));
-check('AT-L9 the main.js handler accepts the passed score instead of recomputing it',
-    /onTrialComplete = async \([^)]*scribeScore\)/.test(mainLive));
-check('AT-L9 a missing score skips submission loudly rather than inventing one',
-    /Number\.isFinite\(scribeScore\)/.test(mainLive) &&
-        /onTrialComplete received no score/.test(mainLive));
+const completion = mainLive.match(/scribe\.onTrialComplete\s*=\s*[\s\S]*?\n  \};/)?.[0];
+check('Scribe completion renders results without consulting the public board',
+    !!completion && /drawWpmGraph\(/.test(completion) && !/leaderboard|noteGuestScoreNotShared/.test(completion));
 
 console.log('');
 if (failures) {

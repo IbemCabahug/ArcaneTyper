@@ -40,10 +40,10 @@
  *      if the name is taken, so every policy it creates is dropped first. (This
  *      was a real bug, caught by running it: the first version only dropped the
  *      PREVIOUS names and so worked exactly once.)
- *   7. the client never attempts a submission as a guest at all three sites —
+ *   7. the client never attempts a submission as a guest at either site —
  *      otherwise every guest game-over fires a doomed 403;
  *   8. THE CLASS OF BUG, which cost a test run: the `difficulty` CHECK lists the
- *      five values the UI can produce, so if a difficulty is ever added to
+ *      values the UI can produce, so if a difficulty is ever added to
  *      index.html without updating the constraint, the game silently stops
  *      submitting on that board. The constraint is checked against the actual
  *      `<option>` values.
@@ -205,13 +205,10 @@ for (const [name, body] of Object.entries(CAPS)) {
 // ── 9. THE CLASS OF BUG: the difficulty enum must match the real UI ────────
 // This cost a live test run. The AT-F4 test originally used a sentinel
 // difficulty of 'at_f4_probe' so its rows could never reach a rendered board —
-// and the new CHECK constraint rejected it, because the constraint is exactly
-// the list of values the UI can produce. If a difficulty is ever added to
+// and the new CHECK constraint rejected it. If a difficulty is ever added to
 // index.html and not to this list, the game silently stops submitting there.
-const uiDifficulties = new Set();
-for (const [, value] of indexHtml.matchAll(/<option value="([a-z]+)"/g)) {
-    if (['easy', 'normal', 'hard', 'hell', 'scribe'].includes(value)) uiDifficulties.add(value);
-}
+const boardFilter = indexHtml.match(/<select id="leaderboard-difficulty-filter"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';
+const uiDifficulties = new Set([...boardFilter.matchAll(/<option value="([a-z]+)"/g)].map(([, value]) => value));
 const constraintList = [...migration.matchAll(/'([a-z]+)'/g)]
     .map((m) => m[1])
     .filter((v) => ['easy', 'normal', 'hard', 'hell', 'scribe'].includes(v));
@@ -219,20 +216,15 @@ const constraintSet = new Set(constraintList);
 check('every difficulty the UI offers is allowed by leaderboard_difficulty_sane',
     [...uiDifficulties].every((d) => constraintSet.has(d)),
     `UI offers ${[...uiDifficulties].join(', ')}`);
-check('the difficulty constraint lists no value the UI cannot produce',
-    [...constraintSet].every((d) => uiDifficulties.has(d)),
-    `constraint lists ${[...constraintSet].join(', ')}`);
-check('all five difficulties are covered',
-    constraintSet.size === 5 && uiDifficulties.size === 5);
+check('the public board offers the four Survival realms', uiDifficulties.size === 4 && !uiDifficulties.has('scribe'));
+check('the existing constraint still accepts all five historical values',
+    constraintSet.size === 5 && constraintSet.has('scribe'));
 
 // ── 10. the client never attempts a submission as a guest ─────────────────
-// Three sites can submit: the Arena game-over, the pagehide banker, and the
-// Scribe result. All three now branch on isGuest() first. A fourth site added
-// later without the gate would fire a doomed 403 on every guest run.
+// Survival game-over and the pagehide banker each branch on isGuest() first.
 const submitSites = [
     ['Survival game-over', /if \(isGuest\(\)\) \{[^}]*\} else if \(mageName && await leaderboard\.isTop10\([^)]*\)\) \{\s*if \(!isGuest\(\) && game\.stats\.authUserId === authUserId\) \{\s*await leaderboard\.addScore\(difficulty/],
-    ['pagehide banker', /if \(isGuest\(\)\) \{\s*noteGuestScoreNotShared\(\);\s*\} else \{\s*leaderboard\.queuePendingScore\(/],
-    ['Scribe result', /if \(isGuest\(\)\) \{[^}]*return;\s*\}\s*const qualifies = await leaderboard\.isTop10\('scribe'[\s\S]{0,450}if \(qualifies && mageName && !isGuest\(\) && game\.stats\.authUserId === authUserId\) \{\s*await leaderboard\.addScore\('scribe'/]
+    ['pagehide banker', /if \(isGuest\(\)\) \{\s*noteGuestScoreNotShared\(\);\s*\} else \{\s*leaderboard\.queuePendingScore\(/]
 ];
 for (const [label, pattern] of submitSites) {
     check(`the ${label} submission is gated on isGuest()`, pattern.test(mainSrc));

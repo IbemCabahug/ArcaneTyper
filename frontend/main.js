@@ -52,6 +52,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const game = new Game('game-canvas');
   window.game = game; // global error router + Stats.js combo-sound hook rely on this
   const leaderboard = new Leaderboard();
+  const leaderboardMenu = document.getElementById('leaderboard-menu');
+  const leaderboardDifficultyFilter = document.getElementById('leaderboard-difficulty-filter');
   const scribe = new Scribe(new WordDictionary(), game.stats);
 
   MagicalToast.init();
@@ -67,7 +69,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   // paused project looked exactly like "my progress vanished". Now:
   //   dbHealth  → probes the project and shows an on-screen status chip
   //   syncQueue → replays writes that failed while it was unreachable
-  syncQueue.onChange = (items) => dbHealth.setPendingCount(items.length);
+  syncQueue.onChange = (items) => {
+    dbHealth.setPendingCount(items.length);
+    if (leaderboardMenu.classList.contains('active')) {
+      renderLeaderboardBrowserScores(leaderboardDifficultyFilter.value, activeLeaderboardCategory());
+    }
+  };
   dbHealth.setPendingCount(syncQueue.count());
   dbHealth.onChange((status) => {
     if (status === 'online') syncQueue.flush();
@@ -94,7 +101,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const hud = document.getElementById('hud');
   const startMenu = document.getElementById('start-menu');
   const gameOverMenu = document.getElementById('game-over-menu');
-  const leaderboardMenu = document.getElementById('leaderboard-menu');
   const practiceUi = document.getElementById('practice-ui');
   const workshopMenu = document.getElementById('workshop-menu');
   const achievementsMenu = document.getElementById('achievements-menu');
@@ -157,7 +163,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const playerNameInput = document.getElementById('player-name-input');
   const submitScoreBtn = document.getElementById('submit-score-btn');
 
-  const scribeHighscoreForm = document.getElementById('scribe-highscore-form');
   const scribeNameInput = document.getElementById('scribe-name-input');
   const scribeSubmitBtn = document.getElementById('scribe-submit-btn');
 
@@ -177,9 +182,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const closeLeaderboardBtn = document.getElementById('close-leaderboard-btn');
   const leaderboardTitle = document.getElementById('leaderboard-title');
   let leaderboardOpener = null;
+  let leaderboardRequest = 0;
   const workshopBtn = document.getElementById('workshop-btn');
   const closeWorkshopBtn = document.getElementById('close-workshop-btn');
-  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabBtns = leaderboardMenu.querySelectorAll('.tab-btn');
 
   // Workshop Elements
   const workshopXp = document.getElementById('workshop-xp');
@@ -199,7 +205,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   let survivalRun = null;
   let scribeRun = null;
   const firstSpell = ['spark', 'rune', 'mage', 'light', 'spell'];
-  const leaderboardDifficultyFilter = document.getElementById('leaderboard-difficulty-filter');
 
   // WPM Graph
   const wpmGraphCanvas = document.getElementById('wpm-graph-canvas');
@@ -638,7 +643,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     practiceUi.classList.remove('hidden');
     practiceUi.classList.add('active');
 
-    scribeHighscoreForm.classList.add('hidden');
     practiceRetryBtn.classList.remove('hidden');
     practiceReturnBtn.classList.remove('hidden');
 
@@ -838,21 +842,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Scribe Trial ──────────────────────────────────────────────────────────
 
-  // AT-L9: `scribeScore` is computed ONCE by `Scribe.finishTrial` and passed in
-  // as the 7th argument. This handler used to recompute the formula itself, and
-  // the two copies disagreed by a factor of ten — `run_history` recorded the
-  // scaled value while the Hall of Fame received the unscaled one, so your own
-  // Recent Runs and the public board reported the same run as two different
-  // scores. A second definition is the defect, so there is deliberately NO
-  // fallback copy here: if the score is not a finite number the caller changed,
-  // and this skips submission with a loud error rather than inventing a value
-  // that would disagree with `run_history` all over again. The result screen
-  // still updates either way, so a player is never stranded on a blank panel.
-  scribe.onTrialComplete = async (wpm, rawWpm, accuracy, consistency, wpmSamples, maxStreak = 0, scribeScore) => {
+  scribe.onTrialComplete = (wpm, _rawWpm, accuracy, consistency, wpmSamples) => {
     syncPlayActions();
     practiceRetryBtn.focus({ preventScroll: true });
     const { kind, mode, duration, dictionary } = scribeRun;
-    const { authUserId, mageName } = game.stats;
     scribeGuide.hidden = true;
     scribeDrillBtn.hidden = kind === 'lesson' || kind === 'drill' || scribe.missedWords.size === 0;
     if (kind === 'regular' || kind === 'quick') {
@@ -868,25 +861,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Draw WPM graph
     drawWpmGraph(wpmSamples);
 
-    if (scribe.localOnly) return;
-    game.stats.recordWpm(wpm);
-    if (Number.isFinite(scribeScore)) {
-      if (isGuest()) {
-        if (scribeScore > 0) noteGuestScoreNotShared();
-        return;
-      }
-      const qualifies = await leaderboard.isTop10('scribe', scribeScore, wpm, accuracy, maxStreak);
-
-      // Auto submit to leaderboard since we have a mage name. AT-F4: guests are
-      // excluded for the same reason as the Arena path above.
-      if (qualifies && mageName && !isGuest() && game.stats.authUserId === authUserId) {
-        await leaderboard.addScore('scribe', mageName, scribeScore, wpm, accuracy, maxStreak);
-      }
-    } else {
-      console.error('[scribe] onTrialComplete received no score; skipping Hall of Fame submission. ' +
-        'The Scribe score is computed once in Scribe.finishTrial and passed in — do not re-derive it here.');
-    }
-
+    if (!scribe.localOnly) game.stats.recordWpm(wpm);
   };
 
   // ── WPM Graph ─────────────────────────────────────────────────────────────
@@ -996,7 +971,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (forceDifficulty) {
       leaderboardDifficultyFilter.value = forceDifficulty;
-    } else if (game.difficulty && leaderboardDifficultyFilter.value !== 'scribe') {
+    } else if (game.difficulty) {
       leaderboardDifficultyFilter.value = game.difficulty;
     }
 
@@ -1004,6 +979,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function closeLeaderboard() {
+    leaderboardRequest++;
     leaderboardMenu.classList.remove('active');
     leaderboardMenu.classList.add('hidden');
     startMenu.classList.remove('hidden');
@@ -1012,24 +988,63 @@ document.addEventListener('DOMContentLoaded', async () => {
     leaderboardOpener = null;
   }
 
+  function activeLeaderboardCategory() {
+    return leaderboardMenu.querySelector('.tab-btn.active')?.dataset.category ?? 'score';
+  }
+
+  function renderLeaderboardBrowserScores(difficulty, category) {
+    const { local, pending } = leaderboard.getBrowserScores(difficulty, category);
+    const localList = document.getElementById('leaderboard-local-list');
+    const pendingList = document.getElementById('leaderboard-pending-list');
+    const makeItem = (entry) => {
+      const item = document.createElement('li');
+      item.textContent = `${entry.name || 'Anonymous Mage'} · ${entry.score ?? 0} score · ${entry.wpm ?? 0} WPM · ${entry.accuracy ?? 0}% accuracy · ${entry.streak ?? 0} streak`;
+      return item;
+    };
+
+    localList.replaceChildren(...local.map(makeItem));
+    pendingList.replaceChildren(...pending.map(({ kind, payload }) => {
+      const item = makeItem(payload);
+      const state = kind === 'leaderboard' ? 'Awaiting upload' : 'Awaiting eligibility check';
+      item.dataset.kind = kind;
+      item.append(` · ${state}`);
+      return item;
+    }));
+    document.getElementById('leaderboard-local').hidden = local.length === 0;
+    document.getElementById('leaderboard-pending').hidden = pending.length === 0;
+  }
+
   async function renderLeaderboard(category) {
+    const request = ++leaderboardRequest;
     tabBtns.forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.category === category);
+      const selected = btn.dataset.category === category;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-pressed', String(selected));
     });
 
+    const status = document.getElementById('leaderboard-status');
+    const table = document.getElementById('leaderboard-public');
     const tbody = document.getElementById('leaderboard-body');
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding: 1rem;">Loading Hall of Fame...</td></tr>';
+    table.hidden = true;
+    tbody.replaceChildren();
+    status.dataset.state = 'loading';
+    status.textContent = 'Loading public scores…';
 
     const difficulty = leaderboardDifficultyFilter.value;
+    renderLeaderboardBrowserScores(difficulty, category);
     const scores = await leaderboard.getTopScores(difficulty, category);
+    if (request !== leaderboardRequest || !leaderboardMenu.classList.contains('active')) return;
 
-    tbody.innerHTML = '';
-
-    if (!scores || scores.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">The Hall of Fame is empty. Create your legacy!</td></tr>';
+    if (scores === null) {
+      status.dataset.state = 'unavailable';
+      status.textContent = 'Public scores are unavailable.';
       return;
     }
-
+    if (scores.length === 0) {
+      status.dataset.state = 'empty';
+      status.textContent = 'No public scores for this realm and category.';
+      return;
+    }
     scores.forEach((entry, index) => {
       const tr = document.createElement('tr');
       const rankClass = index === 0 ? 'top-rank' : '';
@@ -1068,6 +1083,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       tbody.appendChild(tr);
     });
+    table.hidden = false;
+    status.dataset.state = 'available';
+    status.textContent = `${scores.length} public ${scores.length === 1 ? 'score' : 'scores'} shown.`;
   }
 
   // ── Event Listeners ───────────────────────────────────────────────────────
@@ -1655,9 +1673,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Dimension shift immediately
     document.body.classList.add('duel-dimension');
 
-    // Close lobby, hide library dashboard, show game HUD
+    // Close the lobby or the previous result before the new countdown.
     duelLobbyMenu.classList.remove('active');
     duelLobbyMenu.classList.add('hidden');
+    duelResultMenu.classList.remove('active');
+    duelResultMenu.classList.add('hidden');
     startMenu.classList.remove('active');
     startMenu.classList.add('hidden');
     // Score bar is shown by DuelRace.start() when the countdown hits FIGHT.
@@ -1922,12 +1942,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Create room
   document.getElementById('duel-create-btn').addEventListener('click', async () => {
+    if (duel) return;
     if (!game.stats.mageName) {
       duelLobbyError.innerText = 'You must be logged in to create a duel.';
       return;
     }
     duelLobbyError.innerText = '';
-    duel = new Duel(supabase, game.stats.mageName);
+    const room = new Duel(supabase, game.stats.mageName);
+    duel = room;
     duel.setCharacter(game.stats.selectedCharacter, game.stats.wandColor, game.stats.mageClass);
 
     duel.onOpponentJoined = () => {
@@ -1951,7 +1973,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // `leave` must not end the duel mid-countdown).
     duel.onOpponentLeft = () => onLobbyOpponentLeft();
 
-    const code = await duel.create();
+    const code = await room.create();
+    if (duel !== room || duelActive) return;
     duelRoomCodeDisplay.innerText = code;
     duelLobbyIdlePanel.style.display = 'none';
     duelLobbyWaitingPanel.style.display = 'flex';
@@ -1959,8 +1982,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Join room
   document.getElementById('duel-join-btn').addEventListener('click', async () => {
+    if (duel) return;
     const code = duelRoomInput.value.trim().toUpperCase();
-    if (code.length < 6) {
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
       duelLobbyError.innerText = 'Please enter a valid 6-character room code.';
       return;
     }
@@ -1969,7 +1993,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
     duelLobbyError.innerText = 'Joining room ' + code + '...';
-    duel = new Duel(supabase, game.stats.mageName);
+    const room = new Duel(supabase, game.stats.mageName);
+    duel = room;
     duel.setCharacter(game.stats.selectedCharacter, game.stats.wandColor, game.stats.mageClass);
 
     // Opponent STATE is owned by DuelRace during the match (AT-F9); pre-FIGHT
@@ -1977,17 +2002,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     // `leave` must not end the duel mid-countdown).
     duel.onOpponentLeft = () => onLobbyOpponentLeft();
 
-    const hostKey = await duel.join(code);
-    if (hostKey === null) {
-      // Room locked — the match behind this code is already running (AT-F9).
-      duelLobbyError.innerText = 'That match is already in progress. Try again after it ends.';
-      await duel.disconnect();
+    const result = await room.join(code);
+    if (duel !== room) return;
+    if (result.status !== 'joined') {
+      await room.disconnect();
+      if (duel !== room) return;
       duel = null;
+      const messages = {
+        locked: 'That match is already in progress. Try again after it ends.',
+        missing: 'Could not find a room with that code.',
+        unavailable: 'Could not connect to the room. Try again.',
+      };
+      duelLobbyError.innerText = messages[result.status];
       return;
     }
     duelLobbyError.innerText = '';
 
-    startDuel(hostKey);
+    startDuel(result.hostName);
   });
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -2415,12 +2446,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   tabBtns.forEach(btn => {
-    btn.addEventListener('click', (e) => renderLeaderboard(e.target.dataset.category));
+    btn.addEventListener('click', () => renderLeaderboard(btn.dataset.category));
   });
 
   leaderboardDifficultyFilter.addEventListener('change', () => {
-    const activeTab = document.querySelector('.tab-btn.active');
-    if (activeTab) renderLeaderboard(activeTab.dataset.category);
+    renderLeaderboard(activeLeaderboardCategory());
   });
 
   window.addEventListener('keydown', (e) => {

@@ -303,7 +303,8 @@ check(
     duelSrc.includes('_presencePayload()') &&
         ['player_name: this.playerName', 'in_match: this.inMatch', 'character: this.character', 'wand: this.wandColor', 'mage_class: this.mageClass']
             .every((field) => duelSrc.includes(field)) &&
-        count(duelSrc, 'this.channel.track(this._presencePayload())') === 3 &&
+        duelSrc.includes('return await this.channel.track(this._presencePayload());') &&
+        /status === 'SUBSCRIBED'[^\n]*await this\.refreshPresence\(\)/.test(duelSrc) &&
         duelSrc.includes('setCharacter(character, wandColor, mageClass)') &&
         count(mainSrc, 'game.stats.wandColor, game.stats.mageClass);') === 2
 );

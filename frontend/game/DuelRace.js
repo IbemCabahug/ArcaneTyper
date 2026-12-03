@@ -131,12 +131,9 @@ export class DuelRace {
         this.game.duelSide = this.mine; // 'A' host | 'B' guest
         const st = this.duel.channel?.presenceState() || {};
         const oppKey = Object.keys(st).find(k => k !== this.duel.presenceKey);
+        this._opponentPresenceKey = oppKey;
         const oppPresence = oppKey ? st[oppKey]?.[0] : null;
-        // AT-L6: the name handed to the constructor may be join()'s placeholder
-        // (presence sync can outrun the 1.5 s timeout). Presence is the
-        // authority when it is already here; otherwise the FIRST opponent frame
-        // heals it in _onRace. The placeholder is never special-cased — the wire
-        // and presence decide the name, not the fallback.
+        // AT-L6: recover the opponent name from presence or their first frame.
         if (oppPresence?.player_name) this.names[this.theirs] = oppPresence.player_name;
         this._renderNames();       // repaint — may have just learned the real name
         this.game.duelOpponent = {
@@ -187,15 +184,20 @@ export class DuelRace {
         this.duel.onOpponentLeft = () => this._onOpponentLeft();
         this.duel.onOpponentJoined = () => this._onOpponentRejoined();
 
-        if (this.isHost) {
-            this._clockTimer = setInterval(() => this._tickClock(), 1000);
-            this._stateTimer = setInterval(() => this._sendState(), 1000);
-            this._issueNext();
+        if (!this.isHost) {
+            // The host can still be in its countdown when our first signal arrives.
+            const announceReady = () => this.duel.broadcastRace('ready');
+            this._readyTimer = setInterval(announceReady, 500);
+            announceReady();
+        } else if (!oppPresence?.race_ready) {
+            // Older clients begin on their countdown and never send ready.
+            this._startHostRace();
         }
     }
 
     stop() {
         this.over = true;
+        clearInterval(this._readyTimer);
         clearTimeout(this._graceTimer);
         this._clearWindow();
         clearTimeout(this._pauseTimer);
@@ -267,6 +269,13 @@ export class DuelRace {
     }
 
     // ── host: clock & heartbeat ──────────────────────────────────────────
+    _startHostRace() {
+        if (this._clockTimer || this.over) return;
+        this._clockTimer = setInterval(() => this._tickClock(), 1000);
+        this._stateTimer = setInterval(() => this._sendState(), 1000);
+        this._issueNext();
+    }
+
     _tickClock() {
         if (this.over || this.overtime || Date.now() < this.timeStopUntil) return;
         this.timeLeft = Math.max(0, this.timeLeft - 1);
@@ -963,6 +972,9 @@ export class DuelRace {
             this._renderNames();
         }
         switch (p.raceType) {
+            case 'ready':
+                if (this.isHost && p.player_key === this._opponentPresenceKey) this._startHostRace();
+                break;
             case 'issue': if (!this.isHost) this._onIssue(p); break;
             case 'cast': this._onCast(p); break;
             case 'combo': this._onComboFrame(p); break;
@@ -977,6 +989,7 @@ export class DuelRace {
 
     _onIssue(p) {
         if (typeof p.idx !== 'number' || p.idx <= this.idx) return; // dup/late
+        clearInterval(this._readyTimer);
         this._clearWords(); // heal any gap (missed issue)
         this.idx = p.idx;
         this._spawnLocal(p.text, p.x, p.baseSpeed);

@@ -18,6 +18,7 @@ export class Duel {
         this.roomCode = null;
         this.channel = null;
         this.isHost = false;
+        this._publishesPresence = true;
         // Room lock (AT-F9): flipped by markInMatch() when a match starts;
         // join() refuses codes whose presences carry this flag.
         this.inMatch = false;
@@ -63,54 +64,46 @@ export class Duel {
     /**
      * GUEST: Join an existing Duel room by code.
      * @param {string} roomCode
-     * @returns {Promise<string|null>} The Host's display name, or null when
-     *   the room is locked because a match is already in progress (AT-F9).
-     *
-     * AT-L6 contract: a name returned after the timeout below is a PLACEHOLDER,
-     * not the host's real name — `DuelRace` re-derives the opponent's name from
-     * presence at FIGHT and from `player_name` on every opponent frame, so the
-     * placeholder can never survive into a visible surface. null stays reserved
-     * for the room lock and must never mean "name unknown".
+     * Check the host's room before publishing guest presence, which starts
+     * the host's countdown and locks the room.
      */
     async join(roomCode) {
         this.isHost = false;
         this.roomCode = roomCode.toUpperCase().trim();
+        this._publishesPresence = false;
         await this._subscribe();
 
-        return new Promise((resolve) => {
+        const channel = this.channel;
+        if (!channel) return { status: 'unavailable' };
+
+        const result = await new Promise((resolve) => {
             let settled = false;
             const finish = (value) => {
                 if (settled) return;
                 settled = true;
+                clearTimeout(timer);
                 resolve(value);
             };
 
-            // Listen for the first sync event to find the host's display name
             const onSync = () => {
-                const state = this.channel.presenceState();
-                const otherKeys = Object.keys(state).filter(k => k !== this.presenceKey);
-                if (otherKeys.length === 0) return;
-
-                // Room lock (AT-F9): any presence already in a match → refuse,
-                // so a leaked room code cannot inject a client mid-round.
-                const inProgress = otherKeys.some(k => state[k]?.[0]?.in_match);
-                if (inProgress) {
-                    finish(null);
-                    return;
-                }
-
-                // Find opponent by presence key (UUID), get their display name from payload
-                const presences = state[otherKeys[0]];
-                finish(presences?.[0]?.player_name || 'Unknown Mage');
+                if (settled) return;
+                const host = Object.values(channel.presenceState())
+                    .map(presences => presences[0])
+                    .find(presence => presence && presence.is_host !== false);
+                if (!host) return;
+                if (host.in_match) finish({ status: 'locked' });
+                else finish({ status: 'joined', hostName: host.player_name || 'Unknown Mage' });
             };
-            this.channel.on('presence', { event: 'sync' }, onSync);
-
-            // Timeout after 1.5 seconds if sync doesn't return host. The value
-            // it settles with is the AT-L6 placeholder (see the jsdoc) — the
-            // name is healed downstream, and a slower sync must not stall the
-            // match start.
-            setTimeout(() => finish('Unknown Mage'), 1500);
+            const timer = setTimeout(() => finish({ status: 'missing' }), 1500);
+            channel.on('presence', { event: 'sync' }, onSync);
+            onSync();
         });
+
+        if (result.status !== 'joined') return result;
+        if (this.channel !== channel) return { status: 'unavailable' };
+        this._publishesPresence = true;
+        const tracked = await this.refreshPresence();
+        return tracked === 'ok' ? result : { status: 'unavailable' };
     }
 
     _removeVisibilityHandler() {
@@ -184,24 +177,23 @@ export class Duel {
             document.addEventListener('visibilitychange', this._visibilityHandler);
         }
 
-        // Clean up any previous channel
-        if (this.channel) {
-            await this.supabase.removeChannel(this.channel);
-        }
-
-        this.channel = this.supabase.channel(channelName, {
+        const previousChannel = this.channel;
+        const channel = this.supabase.channel(channelName, {
             config: { presence: { key: this.presenceKey } }
         });
+        this.channel = channel;
 
         // Listen for real-time game state broadcasts
-        this.channel.on('broadcast', { event: 'state' }, ({ payload }) => {
+        channel.on('broadcast', { event: 'state' }, ({ payload }) => {
+            if (this.channel !== channel) return;
             if (payload.player_key !== this.presenceKey && this.onOpponentUpdate) {
                 this.onOpponentUpdate(payload);
             }
         });
 
         // Listen for attacks
-        this.channel.on('broadcast', { event: 'attack' }, ({ payload }) => {
+        channel.on('broadcast', { event: 'attack' }, ({ payload }) => {
+            if (this.channel !== channel) return;
             if (payload.player_key !== this.presenceKey && this.onOpponentAttack) {
                 this.onOpponentAttack(payload.type);
             }
@@ -209,44 +201,53 @@ export class Duel {
 
         // AT-F9 race events (issue/claim/result/state/match_over). Local host
         // actions run directly — ignore echoes of our own payloads.
-        this.channel.on('broadcast', { event: 'race' }, ({ payload }) => {
+        channel.on('broadcast', { event: 'race' }, ({ payload }) => {
+            if (this.channel !== channel) return;
             if (payload.player_key === this.presenceKey) return;
             if (this.onRace) this.onRace(payload);
         });
 
         // AT-F19 rematch negotiation (request/accept/decline/start). Local actions
         // run directly — ignore echoes of our own payloads.
-        this.channel.on('broadcast', { event: 'rematch' }, ({ payload }) => {
+        channel.on('broadcast', { event: 'rematch' }, ({ payload }) => {
+            if (this.channel !== channel) return;
             if (payload.player_key === this.presenceKey) return;
             if (this.onRematch) this.onRematch(payload);
         });
 
         // Presence tracking: detect when opponent joins or leaves
-        this.channel.on('presence', { event: 'join' }, ({ key }) => {
+        channel.on('presence', { event: 'join' }, ({ key }) => {
+            if (this.channel !== channel) return;
             if (key !== this.presenceKey && this.onOpponentJoined) {
                 this.onOpponentJoined();
             }
         });
 
-        this.channel.on('presence', { event: 'leave' }, ({ key }) => {
+        channel.on('presence', { event: 'leave' }, ({ key }) => {
+            if (this.channel !== channel) return;
             if (key !== this.presenceKey && this.onOpponentLeft) {
                 this.onOpponentLeft();
             }
         });
 
-        await this.channel.subscribe(async (status) => {
-            if (status === 'SUBSCRIBED') {
-                // Track with UUID key; display name + match-lock flag in payload
-                await this.channel.track(this._presencePayload());
-            }
+        await channel.subscribe(async (status) => {
+            if (status === 'SUBSCRIBED' && this.channel === channel) await this.refreshPresence();
         });
+
+        // Removing the last channel closes the socket. Keep it open while
+        // a rematch subscribes to its new room.
+        if (previousChannel && previousChannel !== channel) {
+            await this.supabase.removeChannel(previousChannel);
+        }
     }
 
     _presencePayload() {
         return {
             player_name: this.playerName,
             online_at: new Date().toISOString(),
+            is_host: this.isHost,
             in_match: this.inMatch,
+            race_ready: true,
             character: this.character,
             wand: this.wandColor,
             mage_class: this.mageClass
@@ -260,7 +261,7 @@ export class Duel {
      * presence state so the normal presence confirmation can observe it.
      */
     async refreshPresence() {
-        if (!this.channel) return false;
+        if (!this.channel || !this._publishesPresence) return false;
         try {
             return await this.channel.track(this._presencePayload());
         } catch (err) {
@@ -335,10 +336,9 @@ export class Duel {
      */
     async disconnect() {
         this._removeVisibilityHandler();
-        if (this.channel && this.supabase) {
-            await this.supabase.removeChannel(this.channel);
-        }
+        const channel = this.channel;
         this.channel = null;
         this.roomCode = null;
+        if (channel && this.supabase) await this.supabase.removeChannel(channel);
     }
 }

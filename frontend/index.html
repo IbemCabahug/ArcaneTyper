@@ -355,18 +355,19 @@
             <option value="normal" selected>Adept</option>
             <option value="hard">Archmage</option>
             <option value="hell">Cataclysm</option>
-            <option value="scribe">The Scribe's Trial</option>
           </select>
         </div>
         <div class="leaderboard-tabs">
-          <button class="tab-btn active" data-category="score">The High Council</button>
-          <button class="tab-btn" data-category="wpm">The Swift Casters</button>
-          <button class="tab-btn" data-category="accuracy">The Flawless Oracles</button>
-          <button class="tab-btn" data-category="streak">The Unbroken</button>
+          <button class="tab-btn active" data-category="score" aria-pressed="true">The High Council</button>
+          <button class="tab-btn" data-category="wpm" aria-pressed="false">The Swift Casters</button>
+          <button class="tab-btn" data-category="accuracy" aria-pressed="false">The Flawless Oracles</button>
+          <button class="tab-btn" data-category="streak" aria-pressed="false">The Unbroken</button>
         </div>
         <div class="leaderboard-container">
-          <div class="leaderboard-scroll-box">
-            <table class="leaderboard-table">
+          <div class="leaderboard-scroll-box" tabindex="0" role="region" aria-label="Hall of Fame scores">
+            <h3 id="leaderboard-public-title" class="leaderboard-section-title">Public scores (unverified)</h3>
+            <p id="leaderboard-status" role="status"></p>
+            <table id="leaderboard-public" class="leaderboard-table" aria-labelledby="leaderboard-public-title" hidden>
               <thead>
                 <tr>
                   <th class="col-rank">Rank</th>
@@ -381,6 +382,14 @@
                 <!-- JS Populated -->
               </tbody>
             </table>
+            <section id="leaderboard-local" aria-labelledby="leaderboard-local-title" hidden>
+              <h3 id="leaderboard-local-title" class="leaderboard-section-title">Scores on this device (unranked)</h3>
+              <ul id="leaderboard-local-list" class="leaderboard-browser-list"></ul>
+            </section>
+            <section id="leaderboard-pending" aria-labelledby="leaderboard-pending-title" hidden>
+              <h3 id="leaderboard-pending-title" class="leaderboard-section-title">Pending submissions (unranked)</h3>
+              <ul id="leaderboard-pending-list" class="leaderboard-browser-list"></ul>
+            </section>
           </div>
         </div>
         <div class="modal-sticky-footer">
@@ -841,14 +850,6 @@
           <div style="margin-bottom: 1.2rem;">
             <canvas id="wpm-graph-canvas" width="380" height="100"
               style="border: 1px solid rgba(184,146,176,0.2); border-radius: 6px; display: block; margin: 0 auto;"></canvas>
-          </div>
-
-          <div id="scribe-highscore-form" class="hidden"
-            style="margin-bottom: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: 10px;">
-            <h3 style="color: var(--accent-primary); letter-spacing: 2px;">NEW LEGEND!</h3>
-            <input type="text" id="scribe-name-input" maxlength="15" placeholder="Anonymous Scribe"
-              style="background: rgba(0,0,0,0.4); border: 1px solid var(--accent-primary); color: white; padding: 8px 15px; text-align: center; border-radius: 5px; width: 100%;" />
-            <button id="scribe-submit-btn" class="primary-btn" style="padding: 10px 20px;">SEAL IN HISTORY</button>
           </div>
 
           <p id="scribe-best" class="replay-note" hidden></p>

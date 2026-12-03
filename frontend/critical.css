@@ -39,8 +39,7 @@ html, body {
 #profile-menu.hidden,
 #character-creation-menu.hidden,
 #duel-lobby-menu.hidden,
-#duel-result-menu.hidden,
-#scribe-highscore-form.hidden {
+#duel-result-menu.hidden {
   display: none !important;
 }
 

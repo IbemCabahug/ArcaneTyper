@@ -291,7 +291,7 @@ const typesOf = (duel) => duel.sent.map((m) => m.type);
     const { duel, race } = buildRace(false);
     race._onRace({ raceType: 'issue', idx: 1, text: WORD, x: 500, baseSpeed: 1 });
     race._onTyped();
-    check('the guest announces the steal before claiming', typesOf(duel).join(',') === 'taken,claim',
+    check('the guest announces the steal before claiming', typesOf(duel).join(',') === 'ready,taken,claim',
         typesOf(duel).join(','));
     const claim = duel.sent.find((m) => m.type === 'claim');
     check('the claim carries our own measured duration',

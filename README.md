@@ -10,11 +10,10 @@
 - **Arcane Defense (Survival)** — words spawn as incoming threats; type them
   down before they breach your barriers. Score, combo multipliers and mana
   for a Nova spell are all in play.
-- **The Scribe's Trial (Practice)** — pure typing measurement: WPM, raw WPM,
-  accuracy and consistency, with a WPM-over-time graph at the end. Word and
-  timed variants.
+- **The Scribe's Trial (Practice)** — unranked typing practice with word and
+  timed trials, personal bests, accuracy and a WPM-over-time graph.
 - **The Arena (Duels)** — real-time mage duels. Host a room, share the
-  6-digit code, and race an opponent's live score/WPM/barriers on a 90-second
+  six-character code, and race an opponent's live score/WPM/barriers on a 90-second
   clock.
 
 ## Depth

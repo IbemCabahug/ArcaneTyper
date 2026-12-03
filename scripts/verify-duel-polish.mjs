@@ -1,14 +1,9 @@
 /**
  * Regression guard for AT-F6 — the two duel rough edges left in the queue:
  *
- *   AT-L6 — `Duel.join` has a 1.5 s presence-sync timeout that settles with the
- *   placeholder `'Unknown Mage'`. A promise settles once, so before this fix a
- *   slow sync meant that wrong name for the WHOLE match (score bar + canvas
- *   label). The fix is not "wait longer": the name is re-derived from the two
- *   authorities that are eventually always right — presence at FIGHT, and
- *   `player_name` on the first frame the opponent ever sends. The placeholder
- *   string must therefore never be special-cased by the race, and `null` stays
- *   reserved for the AT-F9 room lock.
+ *   AT-L6 — join waits for an unlocked host before publishing guest presence.
+ *   Missing and locked rooms stay in the lobby. The race updates the visible
+ *   opponent name from presence at FIGHT and from later opponent frames.
  *
  *   AT-L7 — duels ignore the Spellbook/mode selectors. DECIDED 2026-09-23:
  *   PINNED, intentional fairness — the host's selectors would silently govern
@@ -32,10 +27,8 @@ const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const raceSrc = strip(read('frontend/game/DuelRace.js'));
-const duelSrc = strip(read('backend/Duel.js'));
 // Unstripped twin: the AT-L6 contract below IS a jsdoc line, so this guard
 // asserts comment text against the raw source (strip() would erase it).
-const duelFull = read('backend/Duel.js');
 const mainSrc = strip(read('frontend/main.js'));
 
 let failures = 0;
@@ -61,18 +54,7 @@ function fnBody(src, name) {
     return src.slice(at, end < 0 ? src.length : end);
 }
 
-// ── 1. AT-L6: the join placeholder can never become a visible name ─────────
-check(
-    'join() still bounds its wait at 1.5 s (a slow sync must not stall the match)',
-    count(duelSrc, "setTimeout(() => finish('Unknown Mage'), 1500);") === 1
-);
-check(
-    'null still means room-locked and nothing else',
-    count(duelSrc, 'finish(null);') === 1 &&
-        duelSrc.includes('const inProgress = otherKeys.some(k => state[k]?.[0]?.in_match);') &&
-        duelFull.includes('is a PLACEHOLDER') &&
-        duelFull.includes('null stays reserved')
-);
+// ── 1. AT-L6: presence and race frames keep the visible opponent name current
 check(
     'the race prefers presence over the name it was constructed with',
     raceMethod('start').includes('if (oppPresence?.player_name) this.names[this.theirs] = oppPresence.player_name;')
@@ -271,12 +253,13 @@ function makeSupabase() {
     let presence = {};
     return {
         handlers,
+        tracked: [],
         setPresence: (p) => { presence = p; },
         channel() {
             const ch = {
                 on(type, filter, cb) { handlers.push({ type, filter, cb }); return ch; },
                 async subscribe(cb) { if (cb) await cb('SUBSCRIBED'); return ch; },
-                async track() { return 'SUBSCRIBED'; },
+                track: async (payload) => { this.tracked.push(payload); return 'ok'; },
                 presenceState: () => presence
             };
             return ch;
@@ -303,11 +286,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(20);               // let the promise executor register onSync
     fireSync(sb);
     const v = await settleWith(p, 4000);
-    check('a presence sync resolves the host display name (not the placeholder)',
-        v === 'Astra', String(v));
+    check('existing host presence resolves the room and publishes guest presence',
+        v.status === 'joined' && v.hostName === 'Astra' && sb.tracked.length === 1,
+        JSON.stringify(v));
 }
 
-// (f) an in-match presence still refuses the room: null keeps its AT-F9 meaning.
+// (f) an in-match host refuses the room before the guest publishes.
 {
     const sb = makeSupabase();
     sb.setPresence({ 'host-key': [{ player_name: 'Astra', in_match: true }] });
@@ -315,7 +299,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(20);
     fireSync(sb);
     const v = await settleWith(p, 4000);
-    check('a locked room still resolves null — never a name', v === null, String(v));
+    check('a locked room never publishes guest presence', v.status === 'locked' && sb.tracked.length === 0, JSON.stringify(v));
 }
 
 // (g) an EMPTY first sync settles nothing — the next sync still delivers.
@@ -328,23 +312,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(20);
     fireSync(sb);
     await sleep(30);
-    check('an empty presence state does not settle the join', settled === false, String(value));
+    check('an empty presence state neither settles the join nor publishes guest presence',
+        !settled && sb.tracked.length === 0, JSON.stringify(value));
+    sb.setPresence({ 'guest-key': [{ player_name: 'No host', is_host: false }] });
+    fireSync(sb);
+    await sleep(30);
+    check('a room with guest presences alone stays unjoined', !settled && sb.tracked.length === 0);
     sb.setPresence({ 'host-key': [{ player_name: 'Astra', in_match: false }] });
     fireSync(sb);
     const v = await settleWith(p, 4000);
-    check('the next sync still delivers the host name', v === 'Astra', String(v));
+    check('a later sync can confirm the host', v.status === 'joined' && v.hostName === 'Astra', JSON.stringify(v));
 }
 
-// (h) NO sync at all: the placeholder still resolves inside the 1.5 s bound,
-// which is what keeps a slow network from stalling the match start. The name
-// it settles with is exactly what sections 1-3 then heal at FIGHT.
+// (h) Missing room: let the player try another code after the bounded wait.
 {
     const sb = makeSupabase();
     sb.setPresence({});
     const p = new Duel(sb, 'GuestMage').join('abc123');
     const v = await settleWith(p, 4000);
-    check('a missing sync resolves within the 1.5 s bound (no stalled match)',
-        v === 'Unknown Mage', String(v));
+    check('a missing host resolves within the bound without publishing guest presence',
+        v.status === 'missing' && sb.tracked.length === 0, JSON.stringify(v));
 }
 
 console.log('');

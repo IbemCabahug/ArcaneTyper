@@ -37,8 +37,6 @@ export class Scribe {
         // Per-second WPM sampling
         this.wpmSamples = [];
         this._secondsElapsed = 0;
-        this.currentStreak = 0;
-        this.maxStreak = 0;
 
         this.inputReady = false;
     }
@@ -64,8 +62,6 @@ export class Scribe {
 
         this.startTime = null;
         this.keystrokes = 0;
-        this.currentStreak = 0;
-        this.maxStreak = 0;
         this.correctKeystrokes = 0;
         this.rawKeystrokes = 0;
         this.wpmSamples = [];
@@ -242,8 +238,6 @@ export class Scribe {
 
             if (key === expected) {
                 this.correctKeystrokes++;
-                this.currentStreak++;
-                if (this.currentStreak > this.maxStreak) this.maxStreak = this.currentStreak;
                 letterEl.className = 'letter correct';
 
                 // Typing Spark
@@ -266,7 +260,6 @@ export class Scribe {
 
             } else {
                 this._markMissedWord();
-                this.currentStreak = 0;
                 letterEl.className = 'letter incorrect';
             }
             this.currentLetterIdx++;
@@ -291,7 +284,6 @@ export class Scribe {
         const remaining = entry.letters.length - this.currentLetterIdx;
         if (remaining > 0) {
             this._markMissedWord();
-            this.currentStreak = 0;
             this.keystrokes += remaining;
             // correctKeystrokes is NOT incremented — these are errors
             for (let i = this.currentLetterIdx; i < entry.letters.length; i++) {
@@ -433,37 +425,15 @@ export class Scribe {
 
         this.resultsMenu.classList.remove('hidden');
 
-        // ── AT-L9: ONE canonical Scribe score ───────────────────────────────
-        // This used to be `floor(wpm * accuracy/100) * 10`, while main.js
-        // recomputed the same quantity WITHOUT the *10 and submitted that to
-        // the leaderboard. The identical run therefore recorded a score 10x
-        // apart between `run_history` (your own Recent Runs) and the Hall of
-        // Fame. `scribe-trial.md` §5 is marked "READ BEFORE TOUCHING" and
-        // demands a decision first, so the decision is recorded here: the
-        // UN-MULTIPLIED value is canonical, because that is what the public
-        // board has always displayed and what the Arena path already does (it
-        // posts the raw `finalStats.score`, not a scaled one).
-        //
-        // The score is computed ONCE, here, and handed to the leaderboard path
-        // rather than re-derived there. A second copy of the formula is the
-        // defect, not the arithmetic — the two copies are what drifted.
-        const scribeScore = Math.floor(wpm * (accuracy / 100));
-
-        // XP KEEPS ITS HISTORICAL VALUE, and that is not a coincidence. It used
-        // to arrive as `floor(scribeScore / 10)` while `scribeScore` itself
-        // carried a `* 10` — i.e. exactly `floor(wpm * accuracy/100)`. Removing
-        // the `* 10` and leaving the `/ 10` in place would have silently cut
-        // every Scribe XP award tenfold, which is exactly the kind of change
-        // that looks like a cleanup and is a balance disaster. The divisor and
-        // the multiplier cancelled, so the surviving expression is the whole
-        // truth and is written out plainly.
+        // AT-L9: personal run history and XP use the same practice score.
         if (this.stats && !this.localOnly) {
+            const scribeScore = Math.floor(wpm * (accuracy / 100));
             if (this.stats.addXP) this.stats.addXP(scribeScore);
             if (this.stats.logRunToSupabase) this.stats.logRunToSupabase('scribe', wpm, accuracy, scribeScore);
         }
 
         if (this.onTrialComplete) {
-            this.onTrialComplete(wpm, rawWpm, accuracy, consistency, [...this.wpmSamples], this.maxStreak, scribeScore);
+            this.onTrialComplete(wpm, rawWpm, accuracy, consistency, [...this.wpmSamples]);
         }
     }
 }
